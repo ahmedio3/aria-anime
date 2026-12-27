@@ -94,7 +94,9 @@ object BundledExtension {
      * Registers the Arabic repository for updates, best-effort in the
      * background: offline first runs still get the bundled extension,
      * and the next start with a network registers the repository if
-     * it is still missing.
+     * it is still missing. The full URL is registered, not the "arb"
+     * shortcut, so first-run registration never depends on the
+     * short-code redirect resolving.
      */
     fun registerRepository(
         activity: Activity,
@@ -103,7 +105,7 @@ object BundledExtension {
     ) {
         if (manager.repositories().isNotEmpty()) return
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            manager.addRepository(REPOSITORY_CODE)
+            manager.addRepository(REPOSITORY_URL)
                 .onSuccess { withContext(Dispatchers.Main) { onChanged() } }
         }
     }
