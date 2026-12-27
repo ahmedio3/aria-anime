@@ -26,13 +26,11 @@ import com.aria.stream.ui.components.SkeletonItem
 import com.aria.stream.ui.components.rememberDelayedSkeleton
 import com.aria.stream.ui.components.WatchlistPosterCard
 import com.aria.stream.ui.components.ShowShareSheet
-import com.aria.stream.ui.components.shareShow
 import com.aria.stream.ui.components.shareShowUrl
 import com.aria.stream.ui.components.home.*
 import com.aria.stream.ui.viewmodel.MovieViewModel
 import com.aria.stream.ui.viewmodel.RequestState
 import com.google.firebase.auth.FirebaseAuth
-import com.aria.stream.utils.WorkKeys
 import com.aria.stream.utils.itemsByKey
 import com.aria.stream.ui.components.AriaTextButton
 
@@ -41,8 +39,6 @@ data class PendingShare(val title: String, val id: String, val mediaType: String
 @Composable
 fun HomeScreen(
     viewModel: MovieViewModel,
-    onNavigateToDetails: (Int, String) -> Unit,
-    onNavigateToMovieBoxDetails: (String, String, String, String) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToWatchlist: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
@@ -60,26 +56,26 @@ fun HomeScreen(
 
     val watchlistItems by viewModel.watchlist.collectAsStateWithLifecycle()
     val watchlistSettled by viewModel.watchlistSettled.collectAsStateWithLifecycle()
-    val trendingMoviesState by viewModel.trendingMovies.collectAsStateWithLifecycle()
-    val trendingTvState by viewModel.trendingTv.collectAsStateWithLifecycle()
+    val malFeaturedState by viewModel.malFeatured.collectAsStateWithLifecycle()
+    val malTopRatedState by viewModel.malTopRated.collectAsStateWithLifecycle()
+    val malPopularState by viewModel.malPopular.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val showContinueWatching by viewModel.showContinueWatching.collectAsStateWithLifecycle()
     val showMyList by viewModel.showMyList.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val watchlistIds = remember(watchlistItems) {
-        watchlistItems.mapTo(HashSet()) { WorkKeys.keyFor(it.id, it.mediaType) }
-    }
 
     // Offline with nothing stored: the carousels below draw nothing, so say why.
     val noLocalContent = (!showContinueWatching || continueWatching.isEmpty()) &&
         (!showMyList || watchlistItems.isEmpty())
-    val trendingFailed = trendingMoviesState is RequestState.Error &&
-        trendingTvState is RequestState.Error
+    val malFailed = malFeaturedState is RequestState.Error &&
+        malTopRatedState is RequestState.Error &&
+        malPopularState is RequestState.Error
     // Loaded fine but nothing came back and nothing is saved locally: say so
     // plainly instead of leaving a blank page under the header.
     val homeEmpty = watchlistSettled && noLocalContent &&
-        (trendingMoviesState as? RequestState.Success)?.data?.isEmpty() == true &&
-        (trendingTvState as? RequestState.Success)?.data?.isEmpty() == true
+        (malFeaturedState as? RequestState.Success)?.data?.isEmpty() == true &&
+        (malTopRatedState as? RequestState.Success)?.data?.isEmpty() == true &&
+        (malPopularState as? RequestState.Success)?.data?.isEmpty() == true
     // The phone itself says there is no network: that is worth saying at once,
     // instead of a shimmer until a socket dies half a minute later.
     val online by com.aria.stream.utils.NetworkMonitor.online.collectAsStateWithLifecycle()
@@ -89,23 +85,24 @@ fun HomeScreen(
     // looks empty; gating on it stops the empty/offline block (and
     // the banner swap) flashing at every cold start.
     val showOfflineState = watchlistSettled && noLocalContent &&
-        (!online || trendingFailed)
+        (!online || malFailed)
     val showOfflineBanner = watchlistSettled && !noLocalContent &&
-        (!online || trendingFailed)
+        (!online || malFailed)
     val retryHome = {
         // A tap on retry is a real attempt, whatever the monitor believes.
         com.aria.stream.utils.NetworkMonitor.requestRetry()
-        viewModel.fetchHomeContent()
+        viewModel.fetchMalHome()
     }
 
     // Back on the network with nothing loaded: one quiet retry, so the screen
     // does not sit on a shimmer until he taps. The view model ignores it while
     // a fetch is already running.
     LaunchedEffect(online) {
-        if (online && (trendingMoviesState is RequestState.Error ||
-                trendingTvState is RequestState.Error)
+        if (online && (malFeaturedState is RequestState.Error ||
+                malTopRatedState is RequestState.Error ||
+                malPopularState is RequestState.Error)
         ) {
-            viewModel.fetchHomeContent()
+            viewModel.fetchMalHome()
         }
     }
 
@@ -160,7 +157,7 @@ fun HomeScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "لم تصلنا أعمال رائجة، وليس لديك شيء في قائمتك أو متابعة المشاهدة بعد. جرّب البحث عن فيلم أو مسلسل.",
+                    text = "لم تصلنا أعمال أنمي، وليس لديك شيء في قائمتك أو متابعة المشاهدة بعد. جرّب البحث عن أنمي.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                     textAlign = TextAlign.Center
@@ -180,25 +177,29 @@ fun HomeScreen(
 
       }
       item(key = "home-featured", contentType = "home-featured") {
-        when (val trendingState = trendingMoviesState) {
+        when (val featuredState = malFeaturedState) {
             is RequestState.Success -> {
-                val featured = trendingState.data.take(5)
+                val featured = featuredState.data.take(5)
                 if (featured.isNotEmpty()) {
                     FeaturedCarousel(
                         items = featured,
                         onItemClick = { item ->
+                            val parentId = malParentId(item.malId)
+                            val mediaType = if (item.isMovie) "movie" else "tv"
                             viewModel.recordRecentView(
                                 RecentViewedItem(
-                                    id = item.id.toString(),
-                                    title = item.title ?: item.name ?: "",
-                                    posterPath = item.posterPath ?: "",
-                                    mediaType = "movie",
-                                    year = item.releaseDate?.take(4) ?: "",
-                                    rating = item.voteAverage ?: 0.0,
-                                    isMovieBox = false
+                                    id = parentId,
+                                    title = item.title,
+                                    posterPath = item.posterUrl.orEmpty(),
+                                    mediaType = mediaType,
+                                    year = item.year?.toString().orEmpty(),
+                                    rating = item.score ?: 0.0
                                 )
                             )
-                            onNavigateToDetails(item.id, "movie")
+                            onOpenWork(
+                                parentId, mediaType, item.title,
+                                item.posterUrl.orEmpty()
+                            )
                         }
                     )
                 }
@@ -252,8 +253,8 @@ fun HomeScreen(
         }
 
         // No orphan gap when the featured carousel drew nothing.
-        if (trendingMoviesState is RequestState.Loading ||
-            (trendingMoviesState as? RequestState.Success)
+        if (malFeaturedState is RequestState.Loading ||
+            (malFeaturedState as? RequestState.Success)
                 ?.data?.isNotEmpty() == true
         ) {
             Spacer(modifier = Modifier.height(28.dp))
@@ -280,10 +281,10 @@ fun HomeScreen(
                 },
                 onViewPoster = { item ->
                     val raw = item.imagePath.ifBlank { item.posterPath }
-                    val url = when {
-                        raw.isBlank() -> ""
-                        raw.startsWith("http") -> com.aria.stream.utils.fullQualityImageUrl(raw)
-                        else -> "https://image.tmdb.org/t/p/original$raw"
+                    val url = if (raw.startsWith("http")) {
+                        com.aria.stream.utils.fullQualityImageUrl(raw)
+                    } else {
+                        ""
                     }
                     if (url.isNotBlank()) {
                         onViewImage(
@@ -333,20 +334,19 @@ fun HomeScreen(
                                     title = item.title,
                                     posterPath = item.posterPath,
                                     mediaType = item.mediaType,
-                                    rating = item.rating,
-                                    isMovieBox = item.id.startsWith("mb_")
+                                    rating = item.rating
                                 )
                             )
                             onOpenWork(item.id, item.mediaType, item.title, item.posterPath)
                         },
                         isInMyList = true,
                         onToggleMyList = { viewModel.toggleWatchlist(item.id, item.title, item.posterPath, item.mediaType, item.rating) },
-                        onShare = {
-                            // Extension works share their aria://ext link;
-                            // MAL/MovieBox/TMDB go through the share sheet
-                            // with a bare id.
-                            when {
-                                item.id.startsWith("ext_mal") -> {
+                        // MAL works share through the share sheet;
+                        // extension works share their aria://ext link.
+                        // Anything else has no share target here.
+                        onShare = when {
+                            item.id.startsWith("ext_mal") -> {
+                                {
                                     pendingShare = PendingShare(
                                         item.title,
                                         item.id.removePrefix("ext_mal"),
@@ -354,20 +354,16 @@ fun HomeScreen(
                                     )
                                     showShareSheet = true
                                 }
-                                item.id.startsWith("ext_") ->
+                            }
+                            item.id.startsWith("ext_") -> {
+                                {
                                     com.aria.stream.ui.components
                                         .shareExtensionWork(
                                             context, item.title, item.id
                                         )
-                                else -> {
-                                    pendingShare = PendingShare(
-                                        item.title,
-                                        WorkKeys.rawId(item.id).removePrefix("mb_"),
-                                        item.mediaType
-                                    )
-                                    showShareSheet = true
                                 }
                             }
+                            else -> null
                         }
                     )
                 }
@@ -375,78 +371,54 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(28.dp))
         }
       }
-      item(key = "home-trending-movies", contentType = "home-trending-movies") {
-        MediaCategoryCarousel(
-            title = "الأفلام الرائجة هذا الأسبوع",
-            state = trendingMoviesState,
-            onItemClick = { item ->
-                viewModel.recordRecentView(
-                    RecentViewedItem(
-                        id = item.id.toString(),
-                        title = item.title ?: item.name ?: "",
-                        posterPath = item.posterPath ?: "",
-                        mediaType = "movie",
-                        year = item.releaseDate?.take(4) ?: "",
-                        rating = item.voteAverage ?: 0.0,
-                        isMovieBox = false
-                    )
-                )
-                onNavigateToDetails(item.id, "movie")
-            },
-            isInMyList = { WorkKeys.keyFor(it.id.toString(), "movie") in watchlistIds },
-            onToggleMyList = { item ->
-                viewModel.toggleWatchlist(item.id.toString(), item.title ?: item.name ?: "", item.posterPath ?: "", item.mediaType ?: "movie", item.voteAverage ?: 0.0)
-            },
-            onShare = { item ->
-                pendingShare = PendingShare(item.title ?: item.name ?: "", item.id.toString(), item.mediaType ?: "movie")
-                showShareSheet = true
-            },
-            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
-      }
-      item(key = "home-trending-tv", contentType = "home-trending-tv") {
-        MediaCategoryCarousel(
-            title = "المسلسلات الرائجة هذا الأسبوع",
-            state = trendingTvState,
-            onItemClick = { item ->
-                viewModel.recordRecentView(
-                    RecentViewedItem(
-                        id = item.id.toString(),
-                        title = item.title ?: item.name ?: "",
-                        posterPath = item.posterPath ?: "",
-                        mediaType = "tv",
-                        year = item.firstAirDate?.take(4) ?: "",
-                        rating = item.voteAverage ?: 0.0,
-                        isMovieBox = false
-                    )
-                )
-                onNavigateToDetails(item.id, "tv")
-            },
-            isInMyList = { WorkKeys.keyFor(it.id.toString(), "tv") in watchlistIds },
-            onToggleMyList = { item ->
-                viewModel.toggleWatchlist(item.id.toString(), item.title ?: item.name ?: "", item.posterPath ?: "", item.mediaType ?: "tv", item.voteAverage ?: 0.0)
-            },
-            onShare = { item ->
-                pendingShare = PendingShare(item.title ?: item.name ?: "", item.id.toString(), item.mediaType ?: "tv")
-                showShareSheet = true
-            },
-            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
-        )
-
-      }
-      item(key = "home-mal", contentType = "home-mal") {
-        // The MAL ranking, below the TMDB sections. Home is TMDB
-        // and MAL only; extension rails have their own section.
+      item(key = "home-mal-airing", contentType = "home-mal-airing") {
+        // Airing ranking, past the five already in the featured
+        // carousel so the rail is not an exact repeat of it. The
+        // state passes through untouched while loading or failed.
+        val airingState = when (val featuredState = malFeaturedState) {
+            is RequestState.Success ->
+                RequestState.Success(featuredState.data.drop(5))
+            else -> featuredState
+        }
         MalHomeRail(
+            title = "يعرض الآن",
+            state = airingState,
             viewModel = viewModel,
             watchlistItems = watchlistItems,
             onOpenWork = onOpenWork,
             onShareMal = { title, malId ->
                 pendingShare = PendingShare(title, malId.toString(), "mal")
                 showShareSheet = true
-            }
+            },
+            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
+        )
+      }
+      item(key = "home-mal-top-rated", contentType = "home-mal-top-rated") {
+        MalHomeRail(
+            title = "الأعلى تقييمًا على MAL",
+            state = malTopRatedState,
+            viewModel = viewModel,
+            watchlistItems = watchlistItems,
+            onOpenWork = onOpenWork,
+            onShareMal = { title, malId ->
+                pendingShare = PendingShare(title, malId.toString(), "mal")
+                showShareSheet = true
+            },
+            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
+        )
+      }
+      item(key = "home-mal-popular", contentType = "home-mal-popular") {
+        MalHomeRail(
+            title = "الأكثر شعبية على MAL",
+            state = malPopularState,
+            viewModel = viewModel,
+            watchlistItems = watchlistItems,
+            onOpenWork = onOpenWork,
+            onShareMal = { title, malId ->
+                pendingShare = PendingShare(title, malId.toString(), "mal")
+                showShareSheet = true
+            },
+            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
         )
 
         Spacer(modifier = Modifier.height(100.dp))

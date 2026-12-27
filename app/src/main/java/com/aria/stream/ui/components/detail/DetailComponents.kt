@@ -6,14 +6,8 @@ import com.aria.stream.ui.components.SkeletonItem
 
 import com.aria.stream.ui.components.SkeletonBlock
 
-import com.aria.stream.ui.components.AriaIcons
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,9 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -39,10 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.aria.stream.data.remote.TmdbCast
-import com.aria.stream.data.remote.TmdbMediaItem
-import com.aria.stream.ui.components.PosterCard
-import com.aria.stream.ui.components.rememberPressState
 import com.aria.stream.ui.theme.JetBrainsMonoFontFamily
 import com.aria.stream.utils.isLatinText
 import com.aria.stream.ui.components.AriaButton
@@ -50,47 +37,8 @@ import com.aria.stream.ui.components.AriaOutlinedButton
 import com.aria.stream.ui.components.pressClickable
 
 /**
- * The small "عروض مشابهة" chip that sits on the story heading row: the same
- * shape and border as a genre chip, plus a chevron pointing forward in RTL.
- */
-@Composable
-fun SimilarShowsChip(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .pressClickable(onClick = onClick)
-            .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "عروض مشابهة",
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-        )
-        Spacer(modifier = Modifier.width(2.dp))
-        Icon(
-            imageVector = AriaIcons.ChevronLeft,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(14.dp)
-        )
-    }
-}
-
-@Composable
-fun CastCompactCircleCard(cast: TmdbCast) {
-    CastCircleCard(
-        name = cast.name ?: "ممثل",
-        imageUrl = cast.profilePath?.takeIf { it.isNotBlank() }
-            ?.let { "https://image.tmdb.org/t/p/w185$it" }
-    )
-}
-
-/**
- * One cast face with a name under it, for any catalog: TMDB profile
- * paths and extension actor images (full urls) draw the same circle.
+ * One cast face with a name under it: extension actor images (full
+ * urls) draw in this circle.
  */
 @Composable
 fun CastCircleCard(name: String, imageUrl: String?, role: String? = null) {
@@ -223,59 +171,9 @@ fun ErrorContent(msg: String, onRetry: (() -> Unit)? = null) {
     }
 }
 
-@Composable
-fun ShowsHorizontalRow(
-    shows: List<TmdbMediaItem>,
-    onItemClick: (Int, String) -> Unit,
-    isInMyList: (TmdbMediaItem) -> Boolean = { false },
-    onToggleMyList: ((TmdbMediaItem) -> Unit)? = null,
-    onShare: ((TmdbMediaItem) -> Unit)? = null
-) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
-    ) {
-        items(shows.take(20), key = { "${it.id}-${it.mediaType}" }) { show ->
-            ShowsHorizontalCard(
-                show = show,
-                onClick = onItemClick,
-                isInMyList = isInMyList(show),
-                onToggleMyList = onToggleMyList?.let { toggle -> { toggle(show) } },
-                onShare = onShare?.let { share -> { share(show) } }
-            )
-        }
-    }
-}
-
-@Composable
-fun ShowsHorizontalCard(
-    show: TmdbMediaItem,
-    onClick: (Int, String) -> Unit,
-    isInMyList: Boolean = false,
-    onToggleMyList: (() -> Unit)? = null,
-    onShare: (() -> Unit)? = null
-) {
-    PosterCard(
-        title = show.title ?: show.name ?: "غير معروف",
-        posterRaw = show.posterPath ?: "",
-        rating = show.voteAverage ?: 0.0,
-        cardWidth = 120.dp,
-        cornerRadius = 14.dp,
-        titleMaxLines = 2,
-        titleAlign = TextAlign.Center,
-        isInMyList = isInMyList,
-        onClick = { onClick(show.id, show.mediaType ?: "movie") },
-        onToggleMyList = onToggleMyList,
-        onShare = onShare
-    )
-}
-
-
-
 /**
  * The one primary action button of a detail page ("مشاهدة الآن", "تنزيل
- * المسلسل كاملًا"): TMDB movie, TMDB series and MovieBox all draw this.
+ * المسلسل كاملًا"): MAL and extension pages both draw this.
  */
 @Composable
 fun DetailPrimaryActionButton(
@@ -308,36 +206,26 @@ fun DetailPrimaryActionButton(
 }
 
 /**
- * The story block shared by the TMDB movie, TMDB series and MovieBox detail
- * pages: heading (with the similar-shows chip when the page offers one) and
- * the overview, Latin text left-to-right in the mono face as before.
+ * The story block shared by the MAL and extension detail pages: the
+ * heading and the overview, Latin text left-to-right in the mono face.
  */
 @Composable
 fun DetailOverviewSection(
     title: String,
     overview: String?,
-    emptyText: String,
-    onOpenSimilar: (() -> Unit)? = null
+    emptyText: String
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            textAlign = TextAlign.Right,
-            modifier = Modifier.weight(1f)
-        )
-        if (onOpenSimilar != null) {
-            SimilarShowsChip(onClick = onOpenSimilar)
-        }
-    }
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        textAlign = TextAlign.Right,
+        modifier = Modifier.fillMaxWidth()
+    )
     Spacer(modifier = Modifier.height(6.dp))
     val text = if (overview.isNullOrEmpty()) emptyText else overview
     val latin = isLatinText(overview ?: "")
     // Long stories collapse to a few lines with «عرض المزيد» /
-    // «عرض أقل», the same on MAL and TMDB; the toggle only appears
+    // «عرض أقل»; the toggle only appears
     // when the text actually overflows the collapsed height.
     var expanded by remember(text) {
         mutableStateOf(false)

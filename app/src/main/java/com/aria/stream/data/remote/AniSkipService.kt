@@ -33,7 +33,7 @@ data class AniSkipResponse(
 )
 
 /**
- * AniSkip v2, keyed by the MAL id. Unlike TheIntroDB it needs the episode
+ * AniSkip v2, keyed by the MAL id. It needs the episode
  * length up front — a request without `episodeLength` (in seconds) is
  * refused with 400 — because it only returns timings submitted for a file
  * of about that length. An episode nobody submitted answers 404, which the
@@ -60,17 +60,17 @@ interface AniSkipService {
  * variant of the same segment (the mixed one is only the fallback for
  * episodes where the opening or ending is woven into the episode itself),
  * and an interval that does not run forwards is dropped rather than
- * offered. Seconds become the milliseconds [IntroDbSegment] carries.
+ * offered. Seconds become the milliseconds [SkipRange] carries.
  */
-fun AniSkipResponse.toIntroDbResponse(episode: Int): IntroDbResponse? {
+fun AniSkipResponse.toSkipTimes(episode: Int): SkipTimes? {
     if (!found) return null
     val usable = results.orEmpty().filter {
         it.interval.startTime >= 0.0 && it.interval.endTime > it.interval.startTime
     }
-    fun pick(vararg skipTypes: String): IntroDbSegment? {
+    fun pick(vararg skipTypes: String): SkipRange? {
         for (skipType in skipTypes) {
             val hit = usable.firstOrNull { it.skipType == skipType } ?: continue
-            return IntroDbSegment(
+            return SkipRange(
                 startMs = (hit.interval.startTime * 1_000.0).roundToLong(),
                 endMs = (hit.interval.endTime * 1_000.0).roundToLong()
             )
@@ -81,9 +81,7 @@ fun AniSkipResponse.toIntroDbResponse(episode: Int): IntroDbResponse? {
     val credits = pick("ed", "mixed-ed")
     val recap = pick("recap")
     if (intro == null && credits == null && recap == null) return null
-    return IntroDbResponse(
-        type = "tv",
-        season = 1,
+    return SkipTimes(
         episode = episode,
         intro = intro?.let { listOf(it) },
         recap = recap?.let { listOf(it) },

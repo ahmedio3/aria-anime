@@ -16,46 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.aria.stream.data.remote.TmdbMediaItem
-import com.aria.stream.ui.components.SearchResultCard
-import com.aria.stream.ui.components.PosterLabelBadge
 import com.aria.stream.ui.components.shimmerBackground
 
-/** Search grid card: a thin variant of the unified [PosterCard]. */
-@Composable
-fun SearchGridCard(
-    item: TmdbMediaItem,
-    onClick: () -> Unit,
-    isInMyList: Boolean = false,
-    onToggleMyList: () -> Unit = {},
-    onShare: () -> Unit = {},
-    wide: Boolean = false
-) {
-    SearchResultCard(
-        wide = wide,
-        title = item.title ?: item.name ?: "",
-        posterRaw = item.posterPath ?: "",
-        // TMDB's backdrop is a real 16:9 image, shown as one in wide mode.
-        landscapeRaw = item.backdropPath?.let {
-            "https://image.tmdb.org/t/p/w780$it"
-        } ?: "",
-        rating = item.voteAverage ?: 0.0,
-        subtitle = item.releaseDate?.take(4) ?: item.firstAirDate?.take(4) ?: "",
-        meta = listOf(
-            listOfNotNull(
-                if (item.mediaType == "tv") "مسلسل" else "فيلم",
-                item.releaseDate ?: item.firstAirDate
-            ).joinToString(" • ")
-        ),
-        description = item.overview.orEmpty(),
-        isInMyList = isInMyList,
-        onClick = onClick,
-        onToggleMyList = onToggleMyList,
-        onShare = onShare,
-        badges = { PosterLabelBadge(if (item.mediaType == "tv") "مسلسل" else "فيلم") }
-    )
-}
-
+/** Placeholder grid while a search answer is on its way. */
 @Composable
 fun SearchGridSkeleton() {
     LazyVerticalGrid(

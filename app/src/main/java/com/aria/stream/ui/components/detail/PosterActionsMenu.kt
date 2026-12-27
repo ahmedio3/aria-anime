@@ -59,7 +59,7 @@ import com.aria.stream.ui.components.touchTargetAtLeast
 
 /**
  * One circular action inside the floating capsule at the top of detail pages.
- * Lives here so the TMDB and MovieBox detail headers share it.
+ * Shared by the detail headers.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

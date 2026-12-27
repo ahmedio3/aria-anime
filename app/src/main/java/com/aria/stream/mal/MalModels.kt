@@ -1,8 +1,7 @@
 package com.aria.stream.mal
 
 /**
- * MyAnimeList catalog models for the anime side of ARIA, the same role
- * TMDB plays for films and series. Entries keep their real MAL id
+ * MyAnimeList catalog models. Entries keep their real MAL id
  * (official MAL API; Kitsu only fills episode titles), so titles and
  * episode order are the ones the Arabic extension providers follow.
  */

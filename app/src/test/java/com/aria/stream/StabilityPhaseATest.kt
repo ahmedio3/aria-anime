@@ -2,7 +2,6 @@ package com.aria.stream
 
 import android.content.Context
 import com.aria.stream.ui.viewmodel.ContinueWatchingStore
-import com.aria.stream.ui.viewmodel.SubtitleParser
 import com.aria.stream.utils.BoundedCache
 import com.aria.stream.utils.BoundedSet
 import com.aria.stream.utils.CrashReporter
@@ -15,12 +14,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
-import java.nio.file.Files
 
 /**
  * Phase A stability guards: the silent logic whose failure used to mean lost
- * local data, leaked signed links, unbounded memory or broken subtitles.
+ * local data, leaked signed links or unbounded memory.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -90,48 +87,5 @@ class StabilityPhaseATest {
             "failed https://cdn.example.com/movie.mp4 and http://host.test/a/b done",
             CrashReporter.sanitizeReportText(text)
         )
-    }
-
-    @Test
-    fun subtitleParserReadsSrtAndVtt() {
-        val dir = Files.createTempDirectory("aria-subtitle-test").toFile()
-        try {
-            val srt = File(dir, "sample.srt").apply {
-                writeText(
-                    """
-                    1
-                    00:00:01,000 --> 00:00:03,500
-                    First line
-
-                    2
-                    00:00:04.000 --> 00:00:05.250
-                    Second line
-                    """.trimIndent()
-                )
-            }
-            val vtt = File(dir, "sample.vtt").apply {
-                writeText(
-                    """
-                    WEBVTT
-
-                    00:01.000 --> 00:03.000 align:start
-                    <i>Styled</i> line
-                    """.trimIndent()
-                )
-            }
-
-            val srtLines = SubtitleParser.parseBlock(srt)
-            assertEquals(2, srtLines.size)
-            assertEquals(1_000L, srtLines[0].startTime)
-            assertEquals(3_500L, srtLines[0].endTime)
-            assertEquals("Second line", srtLines[1].text)
-
-            val vttLines = SubtitleParser.parseBlock(vtt)
-            assertEquals(1, vttLines.size)
-            assertEquals(1_000L, vttLines[0].startTime)
-            assertEquals("Styled line", vttLines[0].text)
-        } finally {
-            dir.deleteRecursively()
-        }
     }
 }

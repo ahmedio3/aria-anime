@@ -19,7 +19,6 @@ import com.aria.stream.ui.components.SearchResultCard
 import com.aria.stream.ui.components.rememberWideListMode
 
 import com.aria.stream.ui.components.TouchTarget
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,30 +47,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.data.local.RecentViewedItem
-import com.aria.stream.data.remote.moviebox.models.SearchResult
-import com.aria.stream.data.remote.moviebox.models.SearchV2Tab
 import com.aria.stream.ui.components.AriaIcons
 import com.aria.stream.ui.components.ShowShareSheet
-import com.aria.stream.ui.components.explore.ExplorePosterCard
-import com.aria.stream.ui.components.home.SearchGridCard
 import com.aria.stream.ui.components.home.SearchGridSkeleton
-import com.aria.stream.ui.components.shareShow
 import com.aria.stream.ui.components.shareShowUrl
 import com.aria.stream.ui.screens.PendingShare
 import com.aria.stream.ui.viewmodel.MovieViewModel
 import com.aria.stream.ui.viewmodel.RequestState
 import com.aria.stream.utils.ArabicPlural
-import com.aria.stream.utils.WorkKeys
 import com.aria.stream.utils.itemsByKey
-import com.aria.stream.ui.components.AriaSwitch
 import com.aria.stream.ui.components.AriaTextButton
-import com.aria.stream.ui.components.pressClickable
 
 @Composable
 fun FloatingSearchOverlay(
     viewModel: MovieViewModel,
-    onNavigateToDetails: (Int, String) -> Unit,
-    onNavigateToMovieBoxDetails: (String, String, String, String) -> Unit,
     onNavigateToExtensionDetail: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onNavigateToMalDetail: (Int, String, String) -> Unit = { _, _, _ -> },
     /** Opens any work's detail page from its parent id, whatever its origin. */
@@ -95,7 +83,6 @@ fun FloatingSearchOverlay(
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchMode by viewModel.searchMode.collectAsStateWithLifecycle()
-    val isMovieBoxSearch = searchMode == "moviebox"
     // One picker entry per loaded extension provider, labelled with the
     // extension's own name (the provider name when one extension
     // registers several). Each is searched alone.
@@ -127,43 +114,15 @@ fun FloatingSearchOverlay(
     // One id set for every card's in-list check, instead of each
     // card scanning the whole watchlist during composition.
     val watchlistIds = remember(watchlistItems) {
-        // Canonical keys, so a legacy bare TMDB row still matches
-        // its typed check (and only for its own media type).
-        watchlistItems.mapTo(HashSet()) { WorkKeys.keyFor(it.id, it.mediaType) }
+        watchlistItems.mapTo(HashSet()) { it.id }
     }
 
-    val searchResultsState by viewModel.searchResults.collectAsStateWithLifecycle()
-    val movieBoxSearchResults by viewModel.movieBoxSearchResults.collectAsStateWithLifecycle()
     val extensionSearchResults by viewModel.extensionSearchResults.collectAsStateWithLifecycle()
     val malSearchResults by viewModel.malSearchResults.collectAsStateWithLifecycle()
     val searchHasNext by viewModel.searchHasNext.collectAsStateWithLifecycle()
     val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
     val searchLoadMoreError by viewModel.searchLoadMoreError.collectAsStateWithLifecycle()
     val isMalSearch = searchMode == "mal"
-
-    val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
-    val searchV2Tabs by viewModel.searchV2Tabs.collectAsStateWithLifecycle()
-    val selectedSearchTab by viewModel.selectedSearchTab.collectAsStateWithLifecycle()
-    val searchV2Groups by viewModel.searchV2Groups.collectAsStateWithLifecycle()
-    val popularSearchesState by viewModel.popularSearches.collectAsStateWithLifecycle()
-
-    // Shared handler for every MovieBox result surface (grid, popular rails,
-    // related groups): records history and opens the MovieBox detail screen.
-    val openMovieBoxItem: (SearchResult) -> Unit = { item ->
-        val mediaType = if (item.type == "series") "tv" else "movie"
-        viewModel.recordRecentView(
-            RecentViewedItem(
-                id = item.subjectId,
-                title = item.title,
-                posterPath = item.posterUrl,
-                mediaType = mediaType,
-                year = item.year,
-                rating = item.rating,
-                isMovieBox = true
-            )
-        )
-        onNavigateToMovieBoxDetails(item.subjectId, mediaType, item.title, item.posterUrl)
-    }
 
     val context = LocalContext.current
     // Grid or wide rows, the one choice the extensions section shares.
@@ -182,7 +141,7 @@ fun FloatingSearchOverlay(
                 .fillMaxSize()
                 .padding(bottom = 90.dp) // Leave room for floating bottom dock
         ) {
-            // Mode Header Indicator & Switch (single switch, labeled MB / TMDB)
+            // Mode header: where the search runs, and the picker for it
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,11 +161,10 @@ fun FloatingSearchOverlay(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = when {
-                            isExtensionSearch -> "البحث في $extensionLabel"
-                            isMalSearch -> "البحث في MAL"
-                            searchMode == "moviebox" -> "البحث في خوادم MB"
-                            else -> "البحث في خوادم TMDB"
+                        text = if (isExtensionSearch) {
+                            "البحث في $extensionLabel"
+                        } else {
+                            "البحث في MAL"
                         },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = textColor,
@@ -221,14 +179,14 @@ fun FloatingSearchOverlay(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Source picker for the search itself: TMDB or MB. The labels
-                // are the owner's own and ride in the bundled monospace face.
+                // Source picker for the search itself: MAL or one
+                // installed extension.
                 Box {
                     var modeMenuExpanded by remember { mutableStateOf(false) }
                     AriaChip(
                         shape = CircleShape,
-                        color = if (!isMovieBoxSearch && !isExtensionSearch && !isMalSearch) chipBg else MaterialTheme.colorScheme.primary,
-                        borderColor = if (!isMovieBoxSearch && !isExtensionSearch && !isMalSearch) chipBorder else Color.Transparent,
+                        color = MaterialTheme.colorScheme.primary,
+                        borderColor = Color.Transparent,
                         onClick = {
                             haptics(AriaHaptic.MenuOpen)
                             modeMenuExpanded = true
@@ -240,17 +198,16 @@ fun FloatingSearchOverlay(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = AriaIcons.MovieBox,
+                                imageVector = AriaIcons.ChevronDown,
                                 contentDescription = null,
-                                tint = if (!isMovieBoxSearch && !isExtensionSearch && !isMalSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = when {
-                                    isExtensionSearch -> extensionLabel
-                                    isMalSearch -> "MAL"
-                                    searchMode == "moviebox" -> "MB"
-                                    else -> "TMDB"
+                                text = if (isExtensionSearch) {
+                                    extensionLabel
+                                } else {
+                                    "MAL"
                                 },
                                 fontFamily = if (isExtensionSearch) null
                                 else com.aria.stream.ui.theme.JetBrainsMonoFontFamily,
@@ -259,11 +216,7 @@ fun FloatingSearchOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 110.dp),
-                                color = if (!isMovieBoxSearch && !isExtensionSearch && !isMalSearch) {
-                                    textColor
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimary
-                                }
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                     }
@@ -272,9 +225,7 @@ fun FloatingSearchOverlay(
                         onDismiss = { modeMenuExpanded = false }
                         ) {
                         listOf(
-                            "mal" to "MAL",
-                            "tmdb" to "TMDB",
-                            "moviebox" to "MB"
+                            "mal" to "MAL"
                         ).forEach { (key, label) ->
                             AriaMenuRow(
                                 label = label,
@@ -300,14 +251,11 @@ fun FloatingSearchOverlay(
                 }
             }
 
-            val activeHasResults = when {
-                isMalSearch -> (malSearchResults as? RequestState.Success)
+            val activeHasResults = if (isExtensionSearch) {
+                (extensionSearchResults as? RequestState.Success)
                     ?.data?.isNotEmpty() == true
-                isExtensionSearch -> (extensionSearchResults
-                    as? RequestState.Success)?.data?.isNotEmpty() == true
-                isMovieBoxSearch -> (movieBoxSearchResults
-                    as? RequestState.Success)?.data?.isNotEmpty() == true
-                else -> (searchResultsState as? RequestState.Success)
+            } else {
+                (malSearchResults as? RequestState.Success)
                     ?.data?.isNotEmpty() == true
             }
             // searchLoadingMore with no next page means a refresh of the
@@ -330,47 +278,6 @@ fun FloatingSearchOverlay(
                 }
             }
 
-            // Autocomplete suggestions (`/suggest`) while typing in MB mode
-            if (isMovieBoxSearch && searchQuery.isNotEmpty() && searchSuggestions.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsByKey(searchSuggestions, id = { it }) { suggestion ->
-                        AriaChip(
-                            shape = CircleShape,
-                            color = chipBg,
-                            borderColor = chipBorder,
-                            onClick = {
-                                haptics(AriaHaptic.Selection)
-                                viewModel.applySearchSuggestion(suggestion.text)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = AriaIcons.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = suggestion.text,
-                                    fontSize = 13.sp,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Content: Empty query (History & Recent shows) OR Active Results
             if (searchQuery.trim().length == 1) {
                 EmptySearchState(
@@ -385,93 +292,6 @@ fun FloatingSearchOverlay(
                         .verticalScroll(scrollState)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    // 0. POPULAR SEARCHES (`/popular_searches`) — MovieBox's
-                    // own list, so it only shows in MB mode.
-                    when (val popularState = if (isMovieBoxSearch) {
-                        popularSearchesState
-                    } else {
-                        RequestState.Idle
-                    }) {
-                        is RequestState.Success -> {
-                            val popular = popularState.data
-                            if (popular.everyoneSearch.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = AriaIcons.TrendingUp,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "الأكثر بحثًا الآن",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = textColor
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    itemsByKey(popular.everyoneSearch, id = { it }) { query ->
-                                        AriaChip(
-                                            shape = CircleShape,
-                                            color = chipBg,
-                                            borderColor = chipBorder,
-                                            onClick = {
-                                                haptics(AriaHaptic.Selection)
-                                                viewModel.applySearchSuggestion(query)
-                                            }
-                                        ) {
-                                            Text(
-                                                text = query,
-                                                fontSize = 13.sp,
-                                                color = textColor,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(20.dp))
-                            }
-                        }
-                        RequestState.Loading -> {
-                            // The popular block simply appears once the request resolves.
-                        }
-                        is RequestState.Error -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = popularState.message,
-                                    fontSize = 13.sp,
-                                    color = textColor.copy(alpha = 0.65f),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                AriaTextButton(
-                                    onClick = {
-                                        viewModel.fetchPopularSearches(force = true)
-                                    }
-                                ) { Text(text = "إعادة المحاولة") }
-                            }
-                            Spacer(modifier = Modifier.height(20.dp))
-                        }
-                        else -> Unit
-                    }
-
                     // 1. RECENT SEARCHES SECTION (Safe, scrollable chip list)
                     if (recentSearches.isNotEmpty()) {
                         Row(
@@ -563,8 +383,6 @@ fun FloatingSearchOverlay(
                                         )
                                         val modeLabel = when {
                                             recent.mode == "mal" -> "MAL"
-                                            recent.mode == "moviebox" -> "MB"
-                                            recent.mode == "tmdb" -> "TMDB"
                                             recent.mode.startsWith("ext:") ->
                                                 extensionEntries
                                                     .firstOrNull {
@@ -621,7 +439,7 @@ fun FloatingSearchOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "شاهدت مؤخرًا / العروض الأخيرة",
+                                text = "شاهدت مؤخرًا",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = textColor
@@ -654,11 +472,7 @@ fun FloatingSearchOverlay(
                                         // Recently viewed keeps the parent id
                                         // of every origin; one opener routes it.
                                         onOpenWork(
-                                            if (item.isMovieBox && !item.id.startsWith("mb_")) {
-                                                "mb_${item.id}"
-                                            } else {
-                                                item.id
-                                            },
+                                            item.id,
                                             item.mediaType, item.title, item.posterPath
                                         )
                                     }
@@ -688,7 +502,7 @@ fun FloatingSearchOverlay(
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Text(
-                                    text = "اكتب اسم أي فيلم أو مسلسل للبحث المباشر",
+                                    text = "اكتب اسم أي أنمي للبحث المباشر",
                                     color = textColor.copy(alpha = 0.65f),
                                     fontSize = 14.sp,
                                     textAlign = TextAlign.Center
@@ -799,8 +613,7 @@ fun FloatingSearchOverlay(
                                                         mediaType = mediaType,
                                                         year = item.year
                                                             ?.toString().orEmpty(),
-                                                        rating = item.score ?: 0.0,
-                                                        isMovieBox = false
+                                                        rating = item.score ?: 0.0
                                                     )
                                                 )
                                                 onNavigateToMalDetail(
@@ -949,8 +762,7 @@ fun FloatingSearchOverlay(
                                                         mediaType = mediaType,
                                                         year = item.year
                                                             ?.toString().orEmpty(),
-                                                        rating = item.score ?: 0.0,
-                                                        isMovieBox = false
+                                                        rating = item.score ?: 0.0
                                                     )
                                                 )
                                                 onNavigateToExtensionDetail(
@@ -985,256 +797,6 @@ fun FloatingSearchOverlay(
                         is RequestState.Error -> {
                             ErrorSearchState(
                                 message = if (!online) offlineLine else extState.message,
-                                onRetry = { viewModel.performSearch(searchQuery) }
-                            )
-                        }
-                        else -> {}
-                    }
-                } else if (isMovieBoxSearch) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (searchV2Tabs.isNotEmpty()) {
-                            SearchV2TabRow(
-                                tabs = searchV2Tabs,
-                                selectedTab = selectedSearchTab,
-                                onSelect = { viewModel.selectSearchTab(it) }
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            when (val mbState = movieBoxSearchResults) {
-                                is RequestState.Success -> {
-                                    val list = mbState.data
-                                    if (list.isEmpty() && searchV2Groups.isEmpty()) {
-                                        EmptySearchState(message = "لم نجد نتائج في MB للبحث: $searchQuery", textColor = textColor)
-                                    } else {
-                                        LazyVerticalGrid(
-                                            columns = GridCells.Fixed(if (wide) 1 else 3),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            itemsByKey(list, id = { it.subjectId }) { item ->
-                                                val posterUrl = item.posterUrl
-                                                val isTv = item.type == "series"
-                                                val mediaType = if (isTv) "tv" else "movie"
-                                                val watchlistId = "mb_${item.subjectId}"
-                                                val inList = watchlistId in watchlistIds
-
-                                                SearchResultCard(
-                                                    wide = wide,
-                                                    title = item.title,
-                                                    posterRaw = posterUrl,
-                                                    rating = item.rating,
-                                                    subtitle = item.year,
-                                                    meta = listOf(
-                                                        listOfNotNull(
-                                                            if (isTv) "مسلسل" else "فيلم",
-                                                            item.year.takeIf {
-                                                                it.isNotBlank()
-                                                            },
-                                                            item.seasons
-                                                                .takeIf { it > 0 }
-                                                                ?.let { ArabicPlural.seasons(it) },
-                                                            item.durationSeconds
-                                                                .takeIf { it >= 60 }
-                                                                ?.let {
-                                                                    ArabicPlural.minutes(it / 60)
-                                                                }
-                                                        ).joinToString(" • "),
-                                                        listOfNotNull(
-                                                            item.country.takeIf {
-                                                                it.isNotBlank()
-                                                            },
-                                                            item.languages
-                                                                .takeIf {
-                                                                    it.isNotEmpty()
-                                                                }
-                                                                ?.joinToString("، "),
-                                                            item.genre
-                                                                .takeIf {
-                                                                    it.isNotEmpty()
-                                                                }
-                                                                ?.joinToString("، ")
-                                                        ).joinToString(" • ")
-                                                    ),
-                                                    description = item.description,
-                                                    isInMyList = inList,
-                                                    badges = {
-                                                        PosterLabelBadge(
-                                                            if (isTv) "مسلسل" else "فيلم"
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        viewModel.recordRecentView(
-                                                            RecentViewedItem(
-                                                                id = item.subjectId,
-                                                                title = item.title,
-                                                                posterPath = posterUrl,
-                                                                mediaType = mediaType,
-                                                                year = item.year,
-                                                                rating = item.rating,
-                                                                isMovieBox = true
-                                                            )
-                                                        )
-                                                        onNavigateToMovieBoxDetails(item.subjectId, mediaType, item.title, posterUrl)
-                                                    },
-                                                    onToggleMyList = {
-                                                        viewModel.toggleWatchlist(watchlistId, item.title, posterUrl, mediaType, item.rating)
-                                                    },
-                                                    onShare = {
-                                                        pendingShare = PendingShare(item.title, item.subjectId, mediaType)
-                                                        showShareSheet = true
-                                                    }
-                                                )
-                                            }
-
-                                            // Related groups from `/search_v2` (Sports, Music, ...)
-                                            searchV2Groups.forEach { group ->
-                                                item(
-                                                    key = "group_${group.title}",
-                                                    span = { GridItemSpan(maxLineSpan) }
-                                                ) {
-                                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = AriaIcons.Sparkles,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(15.dp)
-                                                            )
-                                                            Text(
-                                                                text = group.title,
-                                                                fontSize = 14.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = textColor
-                                                            )
-                                                        }
-                                                        Spacer(modifier = Modifier.height(8.dp))
-                                                        LazyRow(
-                                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                            modifier = Modifier.fillMaxWidth()
-                                                        ) {
-                                                            itemsByKey(
-                                                                group.results,
-                                                                id = { "${group.title}_${it.subjectId}" }
-                                                            ) { groupItem ->
-                                                                Box(modifier = Modifier.width(104.dp)) {
-                                                                    ExplorePosterCard(
-                                                                        item = groupItem,
-                                                                        onClick = { openMovieBoxItem(groupItem) },
-                                                                        isInMyList = "mb_${groupItem.subjectId}" in watchlistIds,
-                                                                        onToggleMyList = {
-                                                                            viewModel.toggleWatchlist(
-                                                                                "mb_${groupItem.subjectId}",
-                                                                                groupItem.title,
-                                                                                groupItem.posterUrl,
-                                                                                if (groupItem.type == "series") "tv" else "movie",
-                                                                                groupItem.rating
-                                                                            )
-                                                                        },
-                                                                        onShare = {
-                                                                            pendingShare = PendingShare(
-                                                                                groupItem.title,
-                                                                                groupItem.subjectId,
-                                                                                if (groupItem.type == "series") "tv" else "movie"
-                                                                            )
-                                                                            showShareSheet = true
-                                                                        }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                is RequestState.Loading -> {
-                                    SearchGridSkeleton()
-                                }
-                                is RequestState.Error -> {
-                                    ErrorSearchState(
-                                        message = if (!online) offlineLine
-                                        else "فشل البحث في MB! تأكد من اتصالك بالإنترنت.",
-                                        onRetry = { viewModel.performSearch(searchQuery, preserveTab = true) }
-                                    )
-                                }
-                                else -> {}
-                            }
-                        }
-                    }
-                } else {
-                    when (val searchState = searchResultsState) {
-                        is RequestState.Success -> {
-                            val list = searchState.data
-                            if (list.isEmpty()) {
-                                EmptySearchState(message = "لم يتم العثور على أي نتائج في TMDB لـ: $searchQuery", textColor = textColor)
-                            } else {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(if (wide) 1 else 3),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    itemsByKey(list, id = { it.id }) { item ->
-                                        val rawId = item.id.toString()
-                                        val mediaType = item.mediaType ?: "movie"
-                                        val inList = WorkKeys.keyFor(rawId, mediaType) in watchlistIds
-
-                                        SearchGridCard(
-                                            item = item,
-                                            wide = wide,
-                                            onClick = {
-                                                val year = item.releaseDate?.take(4) ?: item.firstAirDate?.take(4) ?: ""
-                                                viewModel.recordRecentView(
-                                                    RecentViewedItem(
-                                                        id = rawId,
-                                                        title = item.title ?: item.name ?: "",
-                                                        posterPath = item.posterPath ?: "",
-                                                        mediaType = mediaType,
-                                                        year = year,
-                                                        rating = item.voteAverage ?: 0.0,
-                                                        isMovieBox = false
-                                                    )
-                                                )
-                                                onNavigateToDetails(item.id, mediaType)
-                                            },
-                                            isInMyList = inList,
-                                            onToggleMyList = {
-                                                viewModel.toggleWatchlist(
-                                                    rawId,
-                                                    item.title ?: item.name ?: "",
-                                                    item.posterPath ?: "",
-                                                    mediaType,
-                                                    item.voteAverage ?: 0.0
-                                                )
-                                            },
-                                            onShare = {
-                                                pendingShare = PendingShare(item.title ?: item.name ?: "", rawId, mediaType)
-                                                showShareSheet = true
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        is RequestState.Loading -> {
-                            SearchGridSkeleton()
-                        }
-                        is RequestState.Error -> {
-                            ErrorSearchState(
-                                message = if (!online) offlineLine
-                                else "حدث خطأ أثناء البحث، حاول مرة أخرى.",
                                 onRetry = { viewModel.performSearch(searchQuery) }
                             )
                         }
@@ -1333,84 +895,6 @@ private fun ErrorSearchState(message: String, onRetry: (() -> Unit)? = null) {
                 ) {
                     Text(text = "إعادة المحاولة")
                 }
-            }
-        }
-    }
-}
-
-/** Maps a `/search_v2` tab id (e.g. `MovieTV`) to the API tab key (`movie_tv`). */
-private fun searchV2TabKey(id: String): String = when (id) {
-    "All" -> "all"
-    "MovieTV" -> "movie_tv"
-    "Movie" -> "movie"
-    "TV" -> "tv"
-    "ShortTV" -> "short_tv"
-    "FightZone" -> "fightzone"
-    "Sports" -> "sports"
-    "Music" -> "music"
-    "People" -> "people"
-    "Education" -> "education"
-    else -> id.lowercase()
-}
-
-/** Arabic labels for the known MovieBox search tabs. */
-private fun searchV2TabLabel(tab: SearchV2Tab): String = when (tab.id) {
-    "All" -> "الكل"
-    "MovieTV" -> "أفلام ومسلسلات"
-    "Movie" -> "أفلام"
-    "TV" -> "مسلسلات"
-    "ShortTV" -> "قصيرة"
-    "FightZone" -> "قتال"
-    "Sports" -> "رياضة"
-    "Music" -> "موسيقى"
-    "People" -> "أشخاص"
-    "Education" -> "تعليم"
-    else -> tab.name
-}
-
-/** iOS-style pill row used to switch between `/search_v2` tabs. */
-@Composable
-private fun SearchV2TabRow(
-    tabs: List<SearchV2Tab>,
-    selectedTab: String,
-    onSelect: (String) -> Unit
-) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        itemsByKey(tabs, id = { it.id }) { tab ->
-            val key = searchV2TabKey(tab.id)
-            val selected = key == selectedTab
-            Surface(
-                shape = CircleShape,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (selected) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
-                    }
-                ),
-                modifier = Modifier.pressClickable { onSelect(key) }
-            ) {
-                Text(
-                    text = searchV2TabLabel(tab),
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                )
             }
         }
     }

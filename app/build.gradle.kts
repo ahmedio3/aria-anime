@@ -19,15 +19,17 @@ android {
     // applicationId, so no install-over relationship with ARIA):
     // - A beta build (CI passes ARIA_BETA_SEQ/ARIA_BETA_BRANCH for every
     //   non-release build) is named "<base>-beta.<run number>" and coded
-    //   legacy * 1000 + min(run number, 999).
+    //   (legacy - 1) * 1000 + min(run number, 999): the 999 codes below
+    //   the release are reserved for its betas.
     // - A release build gets legacy * 1000, above every beta of the same
-    //   base. Bump baseVersionName/baseLegacyCode together per release.
+    //   base, so it installs over them. Bump baseVersionName and
+    //   baseLegacyCode together per release.
     val baseVersionName = "1.0.0"
     val baseLegacyCode = 10000
     val betaSeq = System.getenv("ARIA_BETA_SEQ")?.toIntOrNull()
     val betaBranch = System.getenv("ARIA_BETA_BRANCH")?.takeIf { it.isNotBlank() }
     val isBeta = betaSeq != null && betaBranch != null
-    versionCode = if (isBeta) baseLegacyCode * 1000 + minOf(betaSeq!!, 999)
+    versionCode = if (isBeta) (baseLegacyCode - 1) * 1000 + minOf(betaSeq!!, 999)
                   else baseLegacyCode * 1000
     versionName = if (isBeta) "$baseVersionName-beta.$betaSeq" else baseVersionName
     buildConfigField("boolean", "IS_BETA", isBeta.toString())
@@ -35,12 +37,6 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    val tmdbApiKey = System.getenv("TMDB_API_KEY") ?: project.findProperty("tmdb.api.key") as? String ?: ""
-    val subdlApiKey = System.getenv("SUBDL_API_KEY") ?: project.findProperty("subdl.api.key") as? String ?: ""
-    val opensubtitlesApiKey = System.getenv("OPENSUBTITLES_API_KEY") ?: project.findProperty("opensubtitles.api.key") as? String ?: ""
-    buildConfigField("String", "TMDB_API_KEY", "\"${tmdbApiKey}\"")
-    buildConfigField("String", "SUBDL_API_KEY", "\"${subdlApiKey}\"")
-    buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"${opensubtitlesApiKey}\"")
   }
 
   signingConfigs {

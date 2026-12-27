@@ -12,8 +12,7 @@ import com.aria.stream.utils.userMessageFor
 import com.aria.stream.ui.components.AriaIcons
 import java.io.File
 import kotlinx.coroutines.launch
-import com.aria.stream.ui.viewmodel.SubtitleHelper
-import com.aria.stream.ui.viewmodel.SubtitleSources
+import com.aria.stream.utils.MediaIds
 
 import android.content.Context
 import androidx.compose.animation.*
@@ -54,16 +53,15 @@ import kotlinx.coroutines.withContext
 fun DownloadItemRow(
     item: DownloadEntity,
     viewModel: MovieViewModel,
-    onPlayClick: (String?) -> Unit,
-    subtitleIndex: SubtitleIndex? = null
+    onPlayClick: (String?) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isCompleted = item.status == "completed"
     // "error" is a failed download: treat it like a paused one so the row can
     // resume it instead of offering a pause that does nothing.
     val isPaused = item.status == "paused" || item.status == "error"
-    val posterUrl = if (item.posterPath.startsWith("http")) item.posterPath else "https://image.tmdb.org/t/p/w185${item.posterPath}"
-    val episodeStillUrl = if (item.stillPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300${item.stillPath}" else null
+    val posterUrl = if (item.posterPath.startsWith("http")) item.posterPath else ""
+    val episodeStillUrl = if (item.stillPath.startsWith("http")) item.stillPath else null
     var showContextMenu by remember { mutableStateOf(false) }
 
 
@@ -91,16 +89,6 @@ fun DownloadItemRow(
                 }
             }.getOrDefault("...")
         }
-    }
-
-    var isDownloadingSubtitle by remember { mutableStateOf(false) }
-    // The list owner passes one index for every row; a lone row still works alone.
-    val hasSubtitle = if (subtitleIndex != null) {
-        remember(item, subtitleIndex) { subtitleIndex.hasSubtitle(item) }
-    } else {
-        val subtitleDownloads by viewModel.subtitleDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
-        val fallbackIndex = remember(subtitleDownloads) { subtitleIndexOf(subtitleDownloads) }
-        remember(item, fallbackIndex) { fallbackIndex.hasSubtitle(item) }
     }
 
     Box(
@@ -372,25 +360,6 @@ fun DownloadItemRow(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
-                    if (isDownloadingSubtitle) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "يتم جلب الترجمة..",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    } else if (hasSubtitle) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = AriaIcons.ClosedCaptions,
-                            contentDescription = "ترجمة",
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
                 }
             }
         }
@@ -424,15 +393,13 @@ fun DownloadItemRow(
             context = context,
             isCompleted = isCompleted,
             isPaused = isPaused,
-            isDownloadingSubtitle = isDownloadingSubtitle,
             partialFilePath = partialFilePath,
-            onPlayClick = onPlayClick,
-            onSubtitleStateChange = { isDownloadingSubtitle = it }
+            onPlayClick = onPlayClick
         )
     }
 }
 
-/** Tag label for a download's source; MovieBox downloads carry none.
+/** Tag label for a download's source.
  *  The "animeify" branch only labels downloads made before that source
  *  was removed, so an old row still says where its file came from. */
 internal fun sourceTagLabel(source: String): String? = when {

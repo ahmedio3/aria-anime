@@ -51,8 +51,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
 import com.aria.stream.ui.components.CircularSelectionIndicator
-import com.aria.stream.ui.viewmodel.SubtitleHelper
-import com.aria.stream.ui.viewmodel.SubtitleSources
+import com.aria.stream.utils.MediaIds
 import com.aria.stream.ui.components.episode.FillerChip
 import com.aria.stream.ui.components.AriaIconButton
 
@@ -73,10 +72,8 @@ fun CompactEpisodeRow(
     onCheckedChange: (Boolean) -> Unit = {},
     onDismissContextMenu: () -> Unit = {},
     onEnterMultiSelect: () -> Unit = {},
-    onSubtitleFetched: () -> Unit = {},
     durationCache: MutableMap<String, Long> = mutableMapOf(),
     sizeCache: MutableMap<String, String> = mutableMapOf(),
-    subtitleIndex: SubtitleIndex? = null,
     /** "filler", "mixed" or null. Null draws nothing. */
     fillerKind: String? = null,
     /** The episode this series was last left on. */
@@ -118,16 +115,6 @@ fun CompactEpisodeRow(
             if (fileSizeText == "...") { sizeCache[item.id] = sizeStr; fileSizeText = sizeStr }
         }
     }
-    var isDownloadingSubtitle by remember { mutableStateOf(false) }
-    // The list owner passes one index for every row; a lone row still works alone.
-    val hasSubtitle = if (subtitleIndex != null) {
-        remember(item, subtitleIndex) { subtitleIndex.hasSubtitle(item) }
-    } else {
-        val subtitleDownloads by viewModel.subtitleDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
-        val fallbackIndex = remember(subtitleDownloads) { subtitleIndexOf(subtitleDownloads) }
-        remember(item, fallbackIndex) { fallbackIndex.hasSubtitle(item) }
-    }
-
     // The pulse runs only while this row is actually downloading. Every row used
     // to hold an infinite transition of its own, animating forever in the list.
     val pulseAlpha = if (isDownloading) {
@@ -146,10 +133,10 @@ fun CompactEpisodeRow(
         null
     }
     // Use stillPath for episode thumbnail, fall back to posterPath
-    val thumbUrl = if (item.stillPath.isNotEmpty()) {
-        if (item.stillPath.startsWith("http")) item.stillPath else "https://image.tmdb.org/t/p/w300${item.stillPath}"
-    } else {
-        if (item.posterPath.startsWith("http")) item.posterPath else "https://image.tmdb.org/t/p/w300${item.posterPath}"
+    val thumbUrl = when {
+        item.stillPath.startsWith("http") -> item.stillPath
+        item.posterPath.startsWith("http") -> item.posterPath
+        else -> ""
     }
 
 
@@ -325,20 +312,10 @@ fun CompactEpisodeRow(
                             )
                         }
                         // Source tag next to quality (legacy AFY rows or
-                        // the extension's name); MovieBox rows carry none.
+                        // the extension's name).
                         sourceTagLabel(item.source)?.let { SourceTag(it) }
                         if (fillerKind == "filler" || fillerKind == "mixed") {
                             FillerChip(partial = fillerKind == "mixed")
-                        }
-                        if (isDownloadingSubtitle) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.tertiary)
-                        } else if (hasSubtitle) {
-                            Icon(
-                                imageVector = Icons.Default.ClosedCaption,
-                                contentDescription = "ترجمة",
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(14.dp)
-                            )
                         }
                     }
 
@@ -490,11 +467,8 @@ fun CompactEpisodeRow(
             context = context,
             isCompleted = isCompleted,
             isPaused = isPaused,
-            isDownloadingSubtitle = isDownloadingSubtitle,
             partialFilePath = File(context.filesDir, "downloads/${item.id}.mp4").absolutePath,
             onPlayClick = onPlayClick,
-            onSubtitleStateChange = { isDownloadingSubtitle = it },
-            onSubtitleFetched = onSubtitleFetched,
             extraItems = {
                 HorizontalDivider()
                 AriaMenuRow(

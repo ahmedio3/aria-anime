@@ -7,8 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 /**
- * Access to the phase D tables: the stores that migrated from
- * SharedPreferences JSON to Room in 1.3.98.
+ * Access to the tables behind the stores that also keep a
+ * SharedPreferences JSON mirror.
  *
  * The lists behind these tables are small and always rewritten whole by
  * their stores, so each store gets a transactional replace-all instead of
@@ -48,22 +48,6 @@ interface LocalDataDao {
     suspend fun replaceRecentViewed(items: List<RecentViewedEntity>) {
         clearRecentViewed()
         insertRecentViewed(items)
-    }
-
-    // ---- MovieBox overrides ----
-    @Query("SELECT * FROM moviebox_overrides")
-    suspend fun allMovieBoxOverrides(): List<MovieBoxOverrideEntity>
-
-    @Query("DELETE FROM moviebox_overrides")
-    suspend fun clearMovieBoxOverrides()
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMovieBoxOverrides(items: List<MovieBoxOverrideEntity>)
-
-    @Transaction
-    suspend fun replaceMovieBoxOverrides(items: List<MovieBoxOverrideEntity>) {
-        clearMovieBoxOverrides()
-        insertMovieBoxOverrides(items)
     }
 
     // ---- Liked shows ----

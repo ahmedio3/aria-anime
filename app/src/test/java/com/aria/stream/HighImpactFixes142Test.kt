@@ -1,9 +1,7 @@
 package com.aria.stream
 
-import com.aria.stream.ui.components.moviebox.downloadSheetEligibleIds
 import com.aria.stream.ui.screens.keepScreenOn
 import com.aria.stream.ui.viewmodel.pausedForNetworkAfterCheck
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,44 +13,6 @@ import org.junit.Test
  * composables and are covered by device testing.
  */
 class HighImpactFixes142Test {
-
-    @Test
-    fun selectAllInSingleEpisodeModeTicksOnlyTheShownEpisode() {
-        // Sheet opened for episode 25, chunk 21..30 loaded, all eligible.
-        val chunk = (21..30).toList()
-        assertEquals(
-            listOf(25),
-            downloadSheetEligibleIds(chunk, episodeInfo = 25, qualityEligibleIds = chunk)
-        )
-    }
-
-    @Test
-    fun selectAllInSeasonModeTicksEveryEligibleEpisode() {
-        val chunk = (1..10).toList()
-        assertEquals(
-            chunk,
-            downloadSheetEligibleIds(chunk, episodeInfo = null, qualityEligibleIds = chunk)
-        )
-        assertEquals(
-            chunk,
-            downloadSheetEligibleIds(chunk, episodeInfo = 0, qualityEligibleIds = chunk)
-        )
-    }
-
-    @Test
-    fun selectAllRespectsQualityAndDownloadedFiltering() {
-        // Only episodes 3 and 25 have the chosen quality and are not
-        // downloaded yet; single-episode mode still narrows to the shown one.
-        val chunk = (21..30).toList()
-        assertEquals(
-            listOf(25),
-            downloadSheetEligibleIds(chunk, episodeInfo = 25, qualityEligibleIds = listOf(3, 25))
-        )
-        assertEquals(
-            emptyList<Int>(),
-            downloadSheetEligibleIds(chunk, episodeInfo = 26, qualityEligibleIds = listOf(25))
-        )
-    }
 
     @Test
     fun queueHoldReleasesWhenNetworkIsBack() {

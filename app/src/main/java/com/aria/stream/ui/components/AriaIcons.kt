@@ -747,39 +747,6 @@ object AriaIcons {
         }.build()
     }
 
-    val MovieBox: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "AriaIcons.MovieBox",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
-        ).apply {
-            path(
-                stroke = SolidColor(Color.White),
-                strokeLineWidth = 2.0f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(4f, 7.5f)
-                lineTo(20f, 7.5f)
-                lineTo(20f, 18.5f)
-                curveTo(20f, 19.5f, 19.2f, 20.3f, 18.2f, 20.3f)
-                lineTo(5.8f, 20.3f)
-                curveTo(4.8f, 20.3f, 4f, 19.5f, 4f, 18.5f)
-                close()
-                moveTo(4f, 7.5f)
-                lineTo(5.5f, 4.2f)
-                lineTo(18.5f, 4.2f)
-                lineTo(20f, 7.5f)
-                // Play indicator inside
-                moveTo(10.5f, 11.2f)
-                lineTo(15f, 13.8f)
-                lineTo(10.5f, 16.4f)
-                close()
-            }
-        }.build()
-    }
 
     val Star: ImageVector by lazy {
         ImageVector.Builder(

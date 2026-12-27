@@ -40,18 +40,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.ui.components.PressTier
 import com.aria.stream.ui.components.pressFeedback
 import com.aria.stream.ui.components.touchTargetAtLeast
-import com.aria.stream.ui.theme.IBMPlexSansArabicFontFamily
 import com.aria.stream.ui.theme.JetBrainsMonoFontFamily
 import com.aria.stream.utils.formatPlayerTime
 
@@ -66,8 +63,8 @@ import com.aria.stream.utils.formatPlayerTime
  */
 
 /** How often the position ticker wakes, by what actually needs the position. */
-fun playerTickerDelayMs(controlsVisible: Boolean, subtitlesVisible: Boolean): Long =
-    if (controlsVisible || subtitlesVisible) 500L else 1_000L
+fun playerTickerDelayMs(controlsVisible: Boolean): Long =
+    if (controlsVisible) 500L else 1_000L
 
 /**
  * Aspect ratio (width / height) of the portrait video container for a
@@ -346,49 +343,5 @@ fun PlayerPlayPauseButton(
                 modifier = Modifier.size(iconSize)
             )
         }
-    }
-}
-
-/**
- * The subtitle line over the video. Reads the text state itself, so a new
- * line recomposes this overlay only.
- */
-@Composable
-fun PlayerSubtitleOverlay(
-    textState: State<String>,
-    isPortrait: Boolean,
-    yOffset: Float,
-    textSize: Float,
-    fontWeight: Int,
-    modifier: Modifier = Modifier
-) {
-    val text = textState.value
-    if (text.isEmpty()) return
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = if (isPortrait) 12.dp else 24.dp)
-            .offset(y = yOffset.dp),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            style = TextStyle(
-                fontFamily = IBMPlexSansArabicFontFamily,
-                fontSize = if (isPortrait) (textSize * 0.82f).sp else textSize.sp,
-                fontWeight = FontWeight(fontWeight.coerceIn(100, 900)),
-                lineHeight = if (isPortrait) (textSize * 1.25f).sp else (textSize * 1.5).sp,
-                textAlign = TextAlign.Center,
-                shadow = Shadow(
-                    color = Color.Black,
-                    offset = Offset(2f, 2f),
-                    blurRadius = 6f
-                )
-            ),
-            modifier = Modifier
-                .padding(bottom = if (isPortrait) 16.dp else 60.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        )
     }
 }

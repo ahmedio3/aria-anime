@@ -145,6 +145,15 @@ object ExtensionHost {
         loadMutex.withLock {
             if (_loadFinished.value) return
             val results = try {
+                // First run: the bundled anime extension installs
+                // from the APK asset before the enabled set loads,
+                // so it is simply there. Later starts skip it.
+                BundledExtension.ensureInstalled(activity, manager(activity)) {
+                    refresh(activity)
+                }
+                BundledExtension.registerRepository(activity, manager(activity)) {
+                    refresh(activity)
+                }
                 manager(activity)
                     .loadAllEnabled(activity) { refresh(activity) }
             } catch (e: CancellationException) {
@@ -187,7 +196,7 @@ object ExtensionHost {
     /** Search-picker mode value for one extension provider. */
     fun searchModeFor(providerName: String): String = "ext:$providerName"
 
-    /** The provider name inside a search mode, or null for tmdb/moviebox. */
+    /** The provider name inside a search mode, or null for MAL. */
     fun providerFromMode(mode: String): String? =
         mode.removePrefix("ext:").takeIf { mode.startsWith("ext:") && it.isNotBlank() }
 
@@ -211,13 +220,12 @@ object ExtensionHost {
         val episode: Int,
         val isTv: Boolean,
         val files: List<VideoFile>,
-        val subtitles: List<ExtensionSubtitleItem>,
         /** The detail page this session came from, for episode switches. */
         val detailUrl: String = "",
         /**
          * Every episode the detail page listed (one dub/sub group), so
          * the player's episodes tab and next-episode switch resolve
-         * through this same extension instead of MovieBox/TMDB.
+         * through this same extension.
          */
         val episodes: List<ExtensionEpisodeItem> = emptyList(),
         /** Dub/sub group these episodes were listed under, when grouped. */
@@ -332,10 +340,6 @@ object ExtensionHost {
             season = season,
             episode = episode,
             resourceId = "ext:${stream.source}:${stream.name}",
-            subtitlesAvailable = false,
-            hasArabicSubtitle = false,
-            arabicSubtitleUrl = null,
-            allSubtitles = emptyList(),
             codec = null,
             duration = 0,
             sourceUrl = stream.url,

@@ -17,8 +17,8 @@ interface MovieDao {
     @Query("UPDATE watchlist SET isDeleted = 1, updatedAt = :now WHERE id = :id")
     suspend fun softDeleteWatchlistById(id: String, now: Long = System.currentTimeMillis())
 
-    // Hard delete, for retiring a legacy bare-id row once its typed
-    // replacement exists; user removals stay soft deletes above.
+    // Hard delete, for retiring a row outright; user removals
+    // stay soft deletes above.
     @Query("DELETE FROM watchlist WHERE id = :id")
     suspend fun deleteWatchlistById(id: String)
 
@@ -44,87 +44,24 @@ interface MovieDao {
     @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
     suspend fun getDownloadById(id: String): DownloadEntity?
 
-    // ---- Subtitle downloads ----
-    @Query("SELECT * FROM subtitle_downloads ORDER BY downloadedAt DESC")
-    fun getSubtitleDownloads(): Flow<List<SubtitleDownloadEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSubtitleDownload(item: SubtitleDownloadEntity)
-
-    @Query("DELETE FROM subtitle_downloads WHERE id = :id")
-    suspend fun deleteSubtitleDownload(vararg id: String)
-
-    @Query("SELECT * FROM subtitle_downloads WHERE id = :id LIMIT 1")
-    suspend fun getSubtitleDownloadById(id: String): SubtitleDownloadEntity?
-
-    @Query("SELECT * FROM subtitle_downloads WHERE isSelected = 1 AND mediaId = :mediaId AND localFilePath != '' ORDER BY downloadedAt DESC LIMIT 1")
-    suspend fun getSelectedSubtitleForMedia(mediaId: String): SubtitleDownloadEntity?
-
-    @Query("SELECT * FROM subtitle_downloads WHERE isSelected = 1 AND tmdbId = :tmdbId AND season = :season AND episode = :episode AND localFilePath != '' ORDER BY downloadedAt DESC LIMIT 1")
-    suspend fun getSelectedSubtitleForEpisode(tmdbId: String, season: Int, episode: Int): SubtitleDownloadEntity?
-
-    // Fallback for rows saved before selection existed (or imported rows).
-    @Query("SELECT * FROM subtitle_downloads WHERE mediaId = :mediaId AND localFilePath != '' ORDER BY downloadedAt DESC LIMIT 1")
-    suspend fun getLatestSubtitleForMedia(mediaId: String): SubtitleDownloadEntity?
-
-    @Query("SELECT * FROM subtitle_downloads WHERE tmdbId = :tmdbId AND season = :season AND episode = :episode AND localFilePath != '' ORDER BY downloadedAt DESC LIMIT 1")
-    suspend fun getLatestSubtitleForEpisode(tmdbId: String, season: Int, episode: Int): SubtitleDownloadEntity?
-
-    @Query("SELECT COUNT(*) FROM subtitle_downloads WHERE mediaId = :mediaId")
-    suspend fun countSubtitlesForMedia(mediaId: String): Int
-
-    @Query("SELECT COUNT(*) FROM subtitle_downloads WHERE localFilePath = :path")
-    suspend fun countSubtitleRowsByPath(path: String): Int
-
-    @Query("UPDATE subtitle_downloads SET isSelected = 0 WHERE mediaId = :mediaId OR (tmdbId = :tmdbId AND season = :season AND episode = :episode)")
-    suspend fun clearSubtitleSelection(mediaId: String, tmdbId: String, season: Int, episode: Int)
-
-    @Query("UPDATE subtitle_downloads SET isSelected = 1 WHERE id = :id")
-    suspend fun selectSubtitleDownload(id: String)
-
-    @Query("UPDATE subtitle_downloads SET mediaId = :mediaId WHERE id = :id AND mediaId = ''")
-    suspend fun backfillSubtitleMediaId(id: String, mediaId: String)
-
-    @Transaction
-    suspend fun saveSelectedSubtitle(item: SubtitleDownloadEntity) {
-        if (item.isSelected) {
-            clearSubtitleSelection(item.mediaId, item.tmdbId, item.season, item.episode)
-        }
-        insertSubtitleDownload(item)
-    }
-
-    @Transaction
-    suspend fun selectSubtitleById(id: String) {
-        val item = getSubtitleDownloadById(id) ?: return
-        clearSubtitleSelection(item.mediaId, item.tmdbId, item.season, item.episode)
-        selectSubtitleDownload(id)
-    }
-
     // ---- Episode Watch Status ----
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEpisodeWatchStatus(item: EpisodeWatchStatusEntity)
 
-    @Query("SELECT * FROM episode_watch_status WHERE tmdbId = :tmdbId AND season = :season")
-    fun getEpisodeWatchStatusForSeason(tmdbId: String, season: Int): Flow<List<EpisodeWatchStatusEntity>>
+    @Query("SELECT * FROM episode_watch_status WHERE workId = :workId AND season = :season")
+    fun getEpisodeWatchStatusForSeason(workId: String, season: Int): Flow<List<EpisodeWatchStatusEntity>>
 
-    @Query("SELECT * FROM episode_watch_status WHERE tmdbId = :tmdbId AND season = :season AND episode = :episode LIMIT 1")
-    suspend fun getEpisodeWatchStatus(tmdbId: String, season: Int, episode: Int): EpisodeWatchStatusEntity?
+    @Query("SELECT * FROM episode_watch_status WHERE workId = :workId AND season = :season AND episode = :episode LIMIT 1")
+    suspend fun getEpisodeWatchStatus(workId: String, season: Int, episode: Int): EpisodeWatchStatusEntity?
 
-    @Query("SELECT COUNT(*) FROM episode_watch_status WHERE tmdbId = :tmdbId AND watched = 1")
-    fun getWatchedCountForTvShow(tmdbId: String): Flow<Int>
+    @Query("SELECT COUNT(*) FROM episode_watch_status WHERE workId = :workId AND watched = 1")
+    fun getWatchedCountForTvShow(workId: String): Flow<Int>
 
-    @Query("SELECT * FROM episode_watch_status ORDER BY tmdbId, season, episode")
+    @Query("SELECT * FROM episode_watch_status ORDER BY workId, season, episode")
     suspend fun getAllEpisodeWatchStatus(): List<EpisodeWatchStatusEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEpisodeWatchStatusBatch(items: List<EpisodeWatchStatusEntity>)
-
-    // ---- Season metadata cache (offline fallback for totals) ----
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertSeasonMeta(items: List<SeasonMetaEntity>)
-
-    @Query("SELECT * FROM season_meta WHERE tmdbId = :id")
-    suspend fun getSeasonMeta(id: Int): List<SeasonMetaEntity>
 
     // ---- Saved images (posters/backdrops from detail pages) ----
     @Query("SELECT * FROM saved_images ORDER BY savedAt DESC")
@@ -137,21 +74,21 @@ interface MovieDao {
     suspend fun deleteSavedImageById(id: String)
 
     // ---- Anime filler cache (animefillerlist.com, one fetch per show) ----
-    @Query("SELECT * FROM filler_shows WHERE tmdbId = :tmdbId LIMIT 1")
-    suspend fun fillerShow(tmdbId: Int): FillerShowEntity?
+    @Query("SELECT * FROM filler_shows WHERE workId = :workId LIMIT 1")
+    suspend fun fillerShow(workId: Int): FillerShowEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putFillerShow(item: FillerShowEntity)
 
-    @Query("SELECT * FROM filler_episodes WHERE tmdbId = :tmdbId")
-    suspend fun fillerEpisodes(tmdbId: Int): List<FillerEpisodeEntity>
+    @Query("SELECT * FROM filler_episodes WHERE workId = :workId")
+    suspend fun fillerEpisodes(workId: Int): List<FillerEpisodeEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putFillerEpisodes(items: List<FillerEpisodeEntity>)
 
-    // ---- Skip segments (TheIntroDB, kept so offline playback can skip too) ----
-    @Query("SELECT * FROM skip_segments WHERE tmdbId = :tmdbId AND season = :season AND episode = :episode LIMIT 1")
-    suspend fun skipSegment(tmdbId: Int, season: Int, episode: Int): SkipSegmentEntity?
+    // ---- Skip segments (AniSkip, kept so offline playback can skip too) ----
+    @Query("SELECT * FROM skip_segments WHERE workId = :workId AND season = :season AND episode = :episode LIMIT 1")
+    suspend fun skipSegment(workId: Int, season: Int, episode: Int): SkipSegmentEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putSkipSegment(item: SkipSegmentEntity)

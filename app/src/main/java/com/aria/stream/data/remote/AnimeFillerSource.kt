@@ -80,11 +80,11 @@ class AnimeFillerSource(
      * Episode number -> kind, absolute across the series. Empty when the show is
      * not tracked or nothing could be read.
      */
-    suspend fun fillerMap(tmdbId: Int, title: String): Map<Int, String> = withContext(Dispatchers.IO) {
+    suspend fun fillerMap(workId: Int, title: String): Map<Int, String> = withContext(Dispatchers.IO) {
         try {
-            val known = dao.fillerShow(tmdbId)
+            val known = dao.fillerShow(workId)
             if (known != null) {
-                val cached = dao.fillerEpisodes(tmdbId).associate { it.absoluteEpisode to it.kind }
+                val cached = dao.fillerEpisodes(workId).associate { it.absoluteEpisode to it.kind }
                 if (cached.isNotEmpty()) return@withContext cached
                 // A row with no episodes is a failed earlier attempt — a placeholder
                 // title or a page that did not parse — not an answer. Ask again so it
@@ -103,9 +103,9 @@ class AnimeFillerSource(
             val parsed = parse(html)
             // Only a real parse is remembered; an empty one is retried next time.
             if (parsed.isEmpty()) return@withContext emptyMap()
-            dao.putFillerShow(FillerShowEntity(tmdbId, slug, System.currentTimeMillis()))
+            dao.putFillerShow(FillerShowEntity(workId, slug, System.currentTimeMillis()))
             dao.putFillerEpisodes(
-                parsed.map { (episode, kind) -> FillerEpisodeEntity(tmdbId, episode, kind) }
+                parsed.map { (episode, kind) -> FillerEpisodeEntity(workId, episode, kind) }
             )
             parsed
         } catch (caught: Exception) {

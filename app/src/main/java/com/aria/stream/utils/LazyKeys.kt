@@ -13,7 +13,7 @@ import androidx.compose.runtime.Composable
  *
  * Compose throws `IllegalArgumentException: Key "..." was already used` when two
  * items of the same list end up with the same key, and the empty string counts as
- * a key. The ids these lists key on come from TMDB, MovieBox and Firestore payloads
+ * a key. The ids these lists key on come from MAL, extensions and Firestore payloads
  * and from caches written by older versions of the app, so any of them can be
  * missing, blank, or repeated inside one response.
  *

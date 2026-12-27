@@ -4,7 +4,7 @@ import com.aria.stream.data.remote.AniSkipInterval
 import com.aria.stream.data.remote.AniSkipResponse
 import com.aria.stream.data.remote.AniSkipResult
 import com.aria.stream.data.remote.SkipSegments
-import com.aria.stream.data.remote.toIntroDbResponse
+import com.aria.stream.data.remote.toSkipTimes
 import com.aria.stream.extensions.toDetailItem
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
@@ -35,7 +35,7 @@ class AniSkipTest {
                 result("op", 128.406, 218.406),
                 result("ed", 1342.795, 1430.616)
             )
-        ).toIntroDbResponse(episode = 1)
+        ).toSkipTimes(episode = 1)
 
         assertEquals(128_406L, mapped?.intro?.single()?.startMs)
         assertEquals(218_406L, mapped?.intro?.single()?.endMs)
@@ -53,7 +53,7 @@ class AniSkipTest {
                 result("mixed-op", 10.0, 100.0),
                 result("mixed-ed", 1300.0, 1390.0)
             )
-        ).toIntroDbResponse(episode = 2)
+        ).toSkipTimes(episode = 2)
         assertEquals(10_000L, mixedOnly?.intro?.single()?.startMs)
         assertEquals(1_300_000L, mixedOnly?.credits?.single()?.startMs)
 
@@ -65,7 +65,7 @@ class AniSkipTest {
                 result("mixed-ed", 1300.0, 1390.0),
                 result("ed", 1320.0, 1410.0)
             )
-        ).toIntroDbResponse(episode = 2)
+        ).toSkipTimes(episode = 2)
         assertEquals(120_000L, both?.intro?.single()?.startMs)
         assertEquals(1_320_000L, both?.credits?.single()?.startMs)
     }
@@ -75,7 +75,7 @@ class AniSkipTest {
         val mapped = AniSkipResponse(
             found = true,
             results = listOf(result("recap", 0.0, 75.5))
-        ).toIntroDbResponse(episode = 3)
+        ).toSkipTimes(episode = 3)
 
         assertEquals(0L, mapped?.recap?.single()?.startMs)
         assertEquals(75_500L, mapped?.recap?.single()?.endMs)
@@ -90,17 +90,17 @@ class AniSkipTest {
         // backwards interval must not invent a segment either.
         assertNull(
             AniSkipResponse(found = false, results = emptyList())
-                .toIntroDbResponse(episode = 1)
+                .toSkipTimes(episode = 1)
         )
         assertNull(
             AniSkipResponse(
                 found = true,
                 results = listOf(result("op", 200.0, 100.0))
-            ).toIntroDbResponse(episode = 1)
+            ).toSkipTimes(episode = 1)
         )
         assertNull(
             AniSkipResponse(found = true, results = null)
-                .toIntroDbResponse(episode = 1)
+                .toSkipTimes(episode = 1)
         )
     }
 

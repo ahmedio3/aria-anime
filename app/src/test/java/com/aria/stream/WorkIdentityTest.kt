@@ -4,7 +4,7 @@ import androidx.room.Room
 import com.aria.stream.data.local.MovieDatabase
 import com.aria.stream.data.local.WorkRefEntity
 import com.aria.stream.data.local.WorkRefStore
-import com.aria.stream.ui.viewmodel.SubtitleHelper
+import com.aria.stream.utils.MediaIds
 import com.aria.stream.utils.QualityLabels
 import com.aria.stream.utils.WorkRouting
 import kotlinx.coroutines.runBlocking
@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * parse as TV, position identity ignores the source suffix, every
  * list's parent id routes to the right detail page, the quality
  * button shows a quality (never a truncated name or 0p), and the
- * v23→v24 migration creates exactly the table Room expects.
+ * fresh version-1 schema carries the tables Room expects.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -31,36 +31,36 @@ class WorkIdentityTest {
 
     @Test
     fun extensionDownloadIdParsesAsTv() {
-        val info = SubtitleHelper.parseTvMediaId("ext_0123456789abcdef-s1-e12-ext")
+        val info = MediaIds.parseTvMediaId("ext_0123456789abcdef-s1-e12-ext")
         assertNotNull(info)
         assertEquals("ext_0123456789abcdef", info!!.parentId)
         assertEquals(1, info.season)
         assertEquals(12, info.episode)
 
-        val mal = SubtitleHelper.parseTvMediaId("ext_mal52991-s1-e3-ext")
+        val mal = MediaIds.parseTvMediaId("ext_mal52991-s1-e3-ext")
         assertEquals("ext_mal52991", mal!!.parentId)
         assertEquals(3, mal.episode)
 
         // The legacy suffix and the plain form still parse.
-        assertEquals("123", SubtitleHelper.parseTvMediaId("123-s2-e4-afy")!!.parentId)
-        assertEquals("123", SubtitleHelper.parseTvMediaId("123-s2-e4")!!.parentId)
-        assertNull(SubtitleHelper.parseTvMediaId("ext_0123456789abcdef"))
+        assertEquals("123", MediaIds.parseTvMediaId("123-s2-e4-afy")!!.parentId)
+        assertEquals("123", MediaIds.parseTvMediaId("123-s2-e4")!!.parentId)
+        assertNull(MediaIds.parseTvMediaId("ext_0123456789abcdef"))
     }
 
     @Test
     fun canonicalIdentityDropsSourceSuffixOnly() {
         assertEquals(
             "ext_abc-s1-e2",
-            SubtitleHelper.canonicalMediaId("ext_abc-s1-e2-ext")
+            MediaIds.canonicalMediaId("ext_abc-s1-e2-ext")
         )
-        assertEquals("ext_abc", SubtitleHelper.canonicalMediaId("ext_abc-ext"))
-        assertEquals("123-s1-e2", SubtitleHelper.canonicalMediaId("123-s1-e2-afy"))
-        assertEquals("123-s1-e2", SubtitleHelper.canonicalMediaId("123-s1-e2"))
+        assertEquals("ext_abc", MediaIds.canonicalMediaId("ext_abc-ext"))
+        assertEquals("123-s1-e2", MediaIds.canonicalMediaId("123-s1-e2-afy"))
+        assertEquals("123-s1-e2", MediaIds.canonicalMediaId("123-s1-e2"))
         assertEquals(
             "ext_mal52991",
-            SubtitleHelper.parentMediaId("ext_mal52991-s1-e3-ext")
+            MediaIds.parentMediaId("ext_mal52991-s1-e3-ext")
         )
-        assertEquals("ext_abc", SubtitleHelper.parentMediaId("ext_abc-ext"))
+        assertEquals("ext_abc", MediaIds.parentMediaId("ext_abc-ext"))
     }
 
     @Test
@@ -69,25 +69,31 @@ class WorkIdentityTest {
             WorkRouting.Route(WorkRouting.Kind.MAL, "52991"),
             WorkRouting.routeFor("ext_mal52991")
         )
-        assertEquals(
-            WorkRouting.Route(WorkRouting.Kind.MOVIEBOX, "6391474290696802080"),
-            WorkRouting.routeFor("mb_6391474290696802080")
-        )
         // Kitsu-only works carry a negative MAL id and still reopen.
         assertEquals(
             WorkRouting.Route(WorkRouting.Kind.MAL, "-12"),
             WorkRouting.routeFor("ext_mal-12")
         )
-        // Bare long subject ids (statistics, downloads, continue
-        // watching) are MovieBox, not unopenable.
+        // Legacy film/series ids restored from the account open
+        // nothing here: bare numbers, typed keys and the old
+        // subject-id forms are all unknown.
+        for (legacy in listOf(
+            "6391474290696802080", "mb_6391474290696802080",
+            "693134", "movie:693134", "tv:693134", "ext_mal0", ""
+        )) {
+            assertEquals(
+                legacy,
+                WorkRouting.Kind.UNKNOWN,
+                WorkRouting.routeFor(legacy).kind
+            )
+            assertTrue(!WorkRouting.isSupportedWorkId(legacy))
+        }
+        assertEquals("mal", WorkRouting.kindNameFor("ext_mal52991"))
         assertEquals(
-            WorkRouting.Route(WorkRouting.Kind.MOVIEBOX, "6391474290696802080"),
-            WorkRouting.routeFor("6391474290696802080")
+            "extension",
+            WorkRouting.kindNameFor("ext_0123456789abcdef")
         )
-        assertEquals(
-            WorkRouting.Route(WorkRouting.Kind.TMDB, "693134"),
-            WorkRouting.routeFor("693134")
-        )
+        assertEquals("", WorkRouting.kindNameFor("693134"))
         assertEquals(
             WorkRouting.Route(WorkRouting.Kind.EXTENSION, "ext_0123456789abcdef"),
             WorkRouting.routeFor("ext_0123456789abcdef")
@@ -99,6 +105,10 @@ class WorkIdentityTest {
         assertEquals(
             WorkRouting.Kind.EXTENSION,
             WorkRouting.routeFor("something-else", savedKind = "extension").kind
+        )
+        assertEquals(
+            WorkRouting.Kind.MAL,
+            WorkRouting.routeFor("something-else", savedKind = "mal").kind
         )
     }
 
@@ -179,34 +189,25 @@ class WorkIdentityTest {
     }
 
     @Test
-    fun migration2324MatchesRoomSchema() {
+    fun freshSchemaHasWorkRefsAndRoundTrips() {
+        // The anime-only database starts clean at version 1; there
+        // is no migration chain, so the guard is that Room creates
+        // the work-description table and it round-trips.
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, MovieDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        val generated = mutableMapOf<String, String>()
+        val tables = mutableSetOf<String>()
         db.openHelper.writableDatabase
-            .query("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+            .query("SELECT name FROM sqlite_master WHERE type = 'table'")
             .use { cursor ->
-                while (cursor.moveToNext()) {
-                    generated[cursor.getString(0)] = cursor.getString(1)
-                }
+                while (cursor.moveToNext()) tables.add(cursor.getString(0))
             }
-        fun normalize(sql: String): String =
-            sql.replace("IF NOT EXISTS ", "")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-        for (statement in MovieDatabase.MIGRATION_23_24_STATEMENTS) {
-            val table = Regex("`([a-z_]+)`").find(statement)!!.groupValues[1]
-            val roomSql = generated[table]
-            assertNotNull("Room did not create $table", roomSql)
-            assertEquals(
-                "migration SQL for $table must match the entity schema",
-                normalize(roomSql!!),
-                normalize(statement)
-            )
-        }
-        // The table round-trips through the DAO.
+        assertTrue("work_refs" in tables)
+        assertTrue("recent_searches" in tables)
+        assertTrue("watchlist" in tables)
+        // No table survives for the deleted film/series features.
+        assertTrue(tables.none { "subtitle" in it || "override" in it })
         runBlocking {
             db.localDataDao.upsertWorkRef(
                 WorkRefEntity(
@@ -226,9 +227,7 @@ class WorkIdentityTest {
     }
 
     @Test
-    fun migration2425AddsRecentSearchModeWithDefault() {
-        // The added column must match the entity Room generates,
-        // default included, or Room rejects the migrated database.
+    fun recentSearchesModeColumnHasEmptyDefault() {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, MovieDatabase::class.java)
             .allowMainThreadQueries()
@@ -245,13 +244,6 @@ class WorkIdentityTest {
         assertTrue(
             "entity schema must carry the mode default: $generatedSql",
             generatedSql.contains("`mode` TEXT NOT NULL DEFAULT ''")
-        )
-        assertEquals(
-            listOf(
-                "ALTER TABLE `recent_searches` ADD COLUMN `mode` " +
-                    "TEXT NOT NULL DEFAULT ''"
-            ),
-            MovieDatabase.MIGRATION_24_25_STATEMENTS
         )
         db.close()
     }

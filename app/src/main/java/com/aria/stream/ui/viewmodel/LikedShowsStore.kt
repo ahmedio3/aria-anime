@@ -7,6 +7,7 @@ import com.aria.stream.data.local.LikedShowEntity
 import com.aria.stream.data.local.LocalDataDao
 import com.aria.stream.utils.CrashReporter
 import com.aria.stream.utils.JsonPrefsBackup
+import com.aria.stream.utils.WorkRouting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,7 +21,7 @@ import org.json.JSONObject
 /** One title the signed-in account liked, mirrored locally so "أعجبني" can list it. */
 data class LikedShow(
     val mediaKey: String,
-    val tmdbId: String,
+    val workId: String,
     val mediaType: String,
     val title: String,
     val posterPath: String = "",
@@ -35,11 +36,13 @@ data class LikedShow(
  * from there without one query per show. The app therefore records the title
  * here when the like is made on this device.
  *
- * Phase D: Room is the store once the migration flag is set; until then the
- * SharedPreferences JSON is. Every change dual-writes the JSON mirror this
- * release, the initial value comes from the JSON synchronously, and
- * [syncWithRoom] migrates or loads behind the flag without deleting the
- * JSON key. The cloud sync above this store is untouched.
+ * Room is the store once the migration flag is set; until then
+ * the SharedPreferences JSON is. Every change dual-writes the
+ * JSON mirror, the initial value comes from the JSON
+ * synchronously, and [syncWithRoom] migrates or loads behind
+ * the flag without deleting the JSON key. The cloud sync above
+ * this store is untouched: filtering here only decides what
+ * this app shows, never what the account holds.
  */
 class LikedShowsStore(
     private val sharedPrefs: SharedPreferences,
@@ -67,7 +70,7 @@ class LikedShowsStore(
                 list.add(
                     LikedShow(
                         mediaKey = key,
-                        tmdbId = obj.optString("tmdbId", ""),
+                        workId = obj.optString("workId", ""),
                         mediaType = obj.optString("mediaType", "movie"),
                         title = obj.optString("title", ""),
                         posterPath = obj.optString("posterPath", ""),
@@ -75,7 +78,7 @@ class LikedShowsStore(
                     )
                 )
             }
-            list.sortedByDescending { it.likedAt }
+            list.filter { isSupported(it) }.sortedByDescending { it.likedAt }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
@@ -90,7 +93,7 @@ class LikedShowsStore(
             arr.put(
                 JSONObject().apply {
                     put("mediaKey", item.mediaKey)
-                    put("tmdbId", item.tmdbId)
+                    put("workId", item.workId)
                     put("mediaType", item.mediaType)
                     put("title", item.title)
                     put("posterPath", item.posterPath)
@@ -104,17 +107,34 @@ class LikedShowsStore(
     }
 
     fun put(show: LikedShow) {
+        if (!isSupported(show)) return
         val list = _liked.value.filterNot { it.mediaKey == show.mediaKey } + show
         save(list.sortedByDescending { it.likedAt })
     }
+
+    /**
+     * A like this app can open: a MAL/extension work id, or a
+     * media key naming one (`tv_mal<id>`, `tv_ext_<hash>`).
+     * Legacy film/series likes restored from the shared account
+     * fail this and stay out of the local list; the account
+     * mirror itself is read-only here and is never pruned.
+     */
+    private fun isSupported(show: LikedShow): Boolean =
+        WorkRouting.isSupportedWorkId(show.workId) ||
+            show.mediaKey.contains("_mal") || show.mediaKey.contains("_ext_")
 
     fun remove(mediaKey: String) {
         save(_liked.value.filterNot { it.mediaKey == mediaKey })
     }
 
-    /** Replaces the cache with what the account's cloud mirror holds. */
+    /**
+     * Replaces the cache with what the account's cloud mirror
+     * holds, keeping only the works this app can open. The
+     * mirror is read-only here, so filtering the local cache
+     * deletes nothing from the account.
+     */
     fun replaceAll(list: List<LikedShow>) {
-        save(list.sortedByDescending { it.likedAt })
+        save(list.filter { isSupported(it) }.sortedByDescending { it.likedAt })
     }
 
     fun all(): List<LikedShow> = _liked.value
@@ -132,7 +152,7 @@ class LikedShowsStore(
         list.map {
             LikedShowEntity(
                 mediaKey = it.mediaKey,
-                tmdbId = it.tmdbId,
+                workId = it.workId,
                 mediaType = it.mediaType,
                 title = it.title,
                 posterPath = it.posterPath,
@@ -173,13 +193,13 @@ class LikedShowsStore(
                         _liked.value = rows.map {
                             LikedShow(
                                 mediaKey = it.mediaKey,
-                                tmdbId = it.tmdbId,
+                                workId = it.workId,
                                 mediaType = it.mediaType,
                                 title = it.title,
                                 posterPath = it.posterPath,
                                 likedAt = it.likedAt
                             )
-                        }
+                        }.filter { isSupported(it) }
                     }
                 }
                 mutatedBeforeRoomLoad = false

@@ -6,10 +6,10 @@ import androidx.room.PrimaryKey
 
 @Entity(tableName = "watchlist")
 data class WatchlistEntity(
-    @PrimaryKey val id: String, // tmdb_id or imdb_id
+    @PrimaryKey val id: String, // ext_mal<id> or ext_<hash>
     val title: String,
     val posterPath: String,
-    val mediaType: String, // "movie" or "tv"
+    val mediaType: String, // "movie" or "tv" (a MAL film is "movie")
     val rating: Double,
     val addedAt: Long = System.currentTimeMillis(),
     val status: String = "PLAN_TO_WATCH", // PLAN_TO_WATCH | WATCHING | COMPLETED
@@ -19,27 +19,16 @@ data class WatchlistEntity(
 
 @Entity(
     tableName = "episode_watch_status",
-    primaryKeys = ["tmdbId", "season", "episode"]
+    primaryKeys = ["workId", "season", "episode"]
 )
 data class EpisodeWatchStatusEntity(
-    val tmdbId: String,
+    val workId: String,
     val season: Int,
     val episode: Int,
     val watched: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(
-    tableName = "season_meta",
-    primaryKeys = ["tmdbId", "seasonNumber"]
-)
-data class SeasonMetaEntity(
-    val tmdbId: Int,
-    val seasonNumber: Int,
-    val episodeCount: Int,
-    val name: String,
-    val lastFetchedAt: Long = System.currentTimeMillis()
-)
 
 data class LocalVideoFile(
     val id: String,          // file path hash
@@ -105,37 +94,14 @@ object LocalPlaylistList {
     }
 }
 
-@Entity(tableName = "subtitle_downloads")
-data class SubtitleDownloadEntity(
-    @PrimaryKey val id: String,              // tmdbId_s{season}e{matchedEpisode}_{languageCode}[_{unique}]
-    val tmdbId: String,                      // TMDB ID
-    val title: String,                       // "Inception" or "Breaking Bad S1E3"
-    val mediaType: String,                   // "movie" or "tv"
-    val posterPath: String = "",             // poster URL for display
-    val season: Int = 0,
-    val episode: Int = 0,
-    val language: String,                    // "Arabic" (display name)
-    val languageCode: String,                // "ar"
-    val source: String,                      // "Subdl" / "MovieBox" / "OpenSubtitles"
-    val localFilePath: String,               // path inside app storage
-    val fileName: String = "",               // original file name / release name from search result
-    val batchId: String = "",                // UUID grouping all files from one download operation
-    val originalUrl: String = "",            // original download URL
-    val downloadedAt: Long = System.currentTimeMillis(),
-    val mediaId: String = "",                // exact player media id ("123" or "123-s1-e2")
-    val format: String = "",                 // srt / vtt / ass / ssa
-    val releaseName: String = "",            // release name shown in the source list
-    val fps: Double? = null,                 // release frame rate when known
-    val isSelected: Boolean = false          // active subtitle for this media/episode
-)
 
 @Entity(tableName = "downloads")
 data class DownloadEntity(
-    @PrimaryKey val id: String, // tmdb_id + optional suffix for episodes
-    val mediaId: String, // tmdb_id of parent movie or tv show
+    @PrimaryKey val id: String, // work id + optional suffix for episodes
+    val mediaId: String, // parent work id
     val title: String,
     val posterPath: String,
-    val stillPath: String = "",   // episode-level still image (16:9) from TMDB
+    val stillPath: String = "",   // episode-level still image (16:9), when the source has one
     val mediaType: String, // "movie" or "tv"
     val season: Int = 0, // 0 if movie
     val episode: Int = 0, // 0 if movie
@@ -148,8 +114,7 @@ data class DownloadEntity(
     val downloadSpeed: String = "",
     val addedAt: Long = System.currentTimeMillis(),
     val sourceUrl: String = "",
-    // Legacy "animeify" rows keep their tag; "ext:<name>" for extension
-    // downloads; "" for MovieBox (no source tag shown).
+    // "ext:<name>" for extension downloads; "" when untagged.
     @ColumnInfo(defaultValue = "") val source: String = ""
 )
 
@@ -160,13 +125,13 @@ data class RecentViewedItem(
     val mediaType: String,
     val year: String = "",
     val rating: Double = 0.0,
-    val isMovieBox: Boolean = false,
     val viewedAt: Long = System.currentTimeMillis()
 )
 
 /**
  * One resumable entry for the "Continue Watching" shelf.
- * Movies use the TMDB id as [id]; series use the episode id (tmdbId-sX-eY).
+ * A film uses its work id as [id]; a series uses the episode
+ * id (`<parentId>-sX-eY`).
  */
 data class ContinueWatchingItem(
     val id: String,
@@ -181,9 +146,7 @@ data class ContinueWatchingItem(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val updatedAt: Long = 0L,
-    val localFilePath: String = "",
-    /** True when the item was opened from a MovieBox details page. */
-    val isMovieBox: Boolean = false
+    val localFilePath: String = ""
 )
 
 @Entity(tableName = "saved_images")

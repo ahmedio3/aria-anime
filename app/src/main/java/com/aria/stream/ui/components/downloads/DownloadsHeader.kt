@@ -42,7 +42,7 @@ import com.aria.stream.ui.components.pressClickable
 @Composable
 fun PillHeader(
     title: String,
-    subtitle: String,
+    detail: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPillClick: (() -> Unit)? = null
@@ -79,7 +79,7 @@ fun PillHeader(
                 modifier = Modifier.size(20.dp)
             )
         }
-        // Title pill (left side in RTL) — inline two-tier text (bold title + smaller/lighter subtitle beside it)
+        // Title pill (left side in RTL) — inline two-tier text (bold title + smaller/lighter detail beside it)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Row(
                 modifier = Modifier
@@ -91,7 +91,7 @@ fun PillHeader(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = subtitle,
+                    text = detail,
                     style = MaterialTheme.typography.labelSmall.copy(
                         textDirection = TextDirection.Ltr,
                         fontFamily = JetBrainsMonoFontFamily
@@ -122,7 +122,7 @@ fun PlaylistFolderCard(
     downloadingCount: Int,
     onClick: () -> Unit
 ) {
-    val posterUrl = if (posterPath.startsWith("http")) posterPath else "https://image.tmdb.org/t/p/w185$posterPath"
+    val posterUrl = if (posterPath.startsWith("http")) posterPath else ""
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

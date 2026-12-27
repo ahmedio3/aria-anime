@@ -55,8 +55,6 @@ import com.aria.stream.ui.components.navigation.FloatingScreenControls
 fun WatchlistScreen(
     viewModel: MovieViewModel,
     onBackClick: (() -> Unit)? = null,
-    onNavigateToDetails: (Int, String) -> Unit,
-    onNavigateToMovieBoxDetails: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     /** Opens any work's detail page from its parent id, whatever its origin. */
     onOpenWork: (parentId: String, mediaType: String, title: String, poster: String) -> Unit =
         { _, _, _, _ -> },

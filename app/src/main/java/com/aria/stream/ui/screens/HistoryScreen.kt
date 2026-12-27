@@ -156,7 +156,7 @@ fun HistoryScreen(
                         LikedShowRow(
                             show = show,
                             onClick = {
-                                onOpenWork(show.tmdbId, show.mediaType, show.title, show.posterPath)
+                                onOpenWork(show.workId, show.mediaType, show.title, show.posterPath)
                             }
                         )
                     }

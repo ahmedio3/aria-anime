@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
-import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.fixUrl
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.CancellationException
@@ -99,15 +98,20 @@ class ExtensionManager(context: Context) {
 
     /**
      * Downloads, hash-checks and loads one extension. Used for both a
-     * first install and a manual update the user confirmed.
+     * first install and a manual update the user confirmed. The
+     * bundled first-run extension passes its bytes from the APK
+     * assets instead of downloading, so it works offline; every
+     * check after that point is the same.
      */
     suspend fun install(
         plugin: SitePluginInfo,
         repositoryUrl: String?,
         activity: Activity,
+        preDownloadedBytes: ByteArray? = null,
     ): Result<InstalledExtension> = mutex.withLock {
-        val bytes = repositoryClient.downloadBytes(plugin.url)
-            .getOrElse { return@withLock Result.failure(it) }
+        val bytes = preDownloadedBytes
+            ?: repositoryClient.downloadBytes(plugin.url)
+                .getOrElse { return@withLock Result.failure(it) }
         // Hashing up to 50 MB must not run on the caller's thread,
         // which is Main when the settings page asks.
         val (hashMatches, computedHash) = withContext(Dispatchers.Default) {
@@ -561,9 +565,8 @@ class ExtensionManager(context: Context) {
         isCasting: Boolean = false,
     ): Result<ExtensionLinksResult> = providerCall(providerName) { provider ->
         val streams = Collections.synchronizedList(mutableListOf<ExtractorLink>())
-        val subtitles = Collections.synchronizedList(mutableListOf<SubtitleFile>())
         if (data.isBlank() || data == "[]" || data == "about:blank") {
-            return@providerCall ExtensionLinksResult(emptyList(), emptyList())
+            return@providerCall ExtensionLinksResult(emptyList())
         }
         val timeout = providerTimeout(provider.loadLinksTimeoutMs)
         var failure: Throwable? = null
@@ -572,17 +575,8 @@ class ExtensionManager(context: Context) {
                 provider.loadLinks(
                     data,
                     isCasting,
-                    { subtitle ->
-                        // Same URL in another language is a different
-                        // subtitle, not a duplicate.
-                        if (subtitle.url.isNotBlank() &&
-                            subtitles.none {
-                                it.url == subtitle.url && it.lang == subtitle.lang
-                            }
-                        ) {
-                            subtitles.add(subtitle)
-                        }
-                    },
+                    { /* External subtitles are not used: the anime
+                         extensions burn Arabic subtitles into the video. */ },
                     { link ->
                         // Same URL at another quality, or with other
                         // headers/referer, is a different link.
@@ -617,7 +611,6 @@ class ExtensionManager(context: Context) {
         }
         ExtensionLinksResult(
             streams = synchronized(streams) { streams.map { it.toStreamItem() } },
-            subtitles = synchronized(subtitles) { subtitles.map { it.toSubtitleItem() } },
         )
     }
 

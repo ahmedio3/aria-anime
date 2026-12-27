@@ -16,19 +16,11 @@ import com.aria.stream.ui.components.AriaHaptic
 import com.aria.stream.ui.components.AriaChip
 
 import com.aria.stream.ui.components.AriaIcons
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import com.aria.stream.ui.components.navigation.AriaSegmented
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aria.stream.ui.viewmodel.SubtitleLine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.aria.stream.utils.itemsByKey
@@ -57,8 +48,6 @@ import com.aria.stream.ui.components.episode.EpisodeLoadingRow
 import com.aria.stream.ui.components.episode.rememberEpisodeWindowScroll
 import com.aria.stream.ui.components.episode.EpisodeEarlierRow
 import com.aria.stream.ui.components.episode.EPISODE_EARLIER_KEY
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import com.aria.stream.ui.components.AriaTextButton
 import com.aria.stream.ui.components.pressClickable
 
@@ -72,7 +61,6 @@ data class PlayerEpisodeItem(
     val localFilePath: String = "",
     val streamUrl: String = "",
     val isDownloaded: Boolean = false,
-    val hasSubtitle: Boolean = false,
     /** The extension episode's own data, for fetching its links. */
     val extensionData: String = ""
 )
@@ -100,28 +88,13 @@ fun PortraitPlayerBottomContent(
     selectedSeason: Int,
     /** Every season of the show; empty derives them from [episodes]. */
     availableSeasons: List<Int> = emptyList(),
-    /** The episode list is still loading (MovieBox seasons fetch). */
+    /** The episode list is still loading. */
     episodesLoading: Boolean = false,
     /** Why the episode list failed, shown with a retry instead of loading forever. */
     episodesError: String? = null,
     onRetryEpisodes: () -> Unit = {},
     onSelectSeason: (Int) -> Unit,
     onSelectEpisode: (PlayerEpisodeItem) -> Unit,
-    // Subtitles
-    parsedSubtitles: List<SubtitleLine>,
-    subtitleStatusText: String,
-    subtitleSourceText: String? = null,
-    subtitleTimeOffsetMs: Long,
-    onSubtitleTimeOffsetChange: (Long) -> Unit,
-    subtitleSize: Float,
-    onSubtitleSizeChange: (Float) -> Unit,
-    subtitleYOffset: Float = 0f,
-    onSubtitleYOffsetChange: (Float) -> Unit = {},
-    subtitleWeight: Int = 500,
-    onSubtitleWeightChange: (Int) -> Unit = {},
-    isSubtitleHidden: Boolean,
-    onToggleSubtitleHidden: () -> Unit,
-    onOpenSubtitleSourceSheet: () -> Unit,
     // Quality selection
     availableQualities: List<Int> = emptyList(),
     selectedQuality: Int? = null,
@@ -133,12 +106,12 @@ fun PortraitPlayerBottomContent(
     // Action callbacks
     playbackSpeed: Float,
     onCycleSpeed: () -> Unit,
-    /** Static label of the source in use: "MB" or the extension's name. */
-    sourceLabel: String = "MB",
+    /** Static label of the source in use: the extension's name. */
+    sourceLabel: String = "",
     /**
      * Manual source choices for a MAL work (installed anime
      * extensions only). Empty keeps the slot a static tag, which is
-     * what a direct extension work and MovieBox get.
+     * what a direct extension work gets.
      */
     sourceOptions: List<String> = emptyList(),
     selectedSourceIndex: Int? = null,
@@ -148,13 +121,9 @@ fun PortraitPlayerBottomContent(
     onDownloadClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    // Tab state: 0 = "الحلقات", 1 = "الترجمة" (Default to Episodes for TV, Subtitles for movie)
-    var selectedTab by remember(isTv) { mutableIntStateOf(if (isTv) 0 else 1) }
     val haptics = rememberAriaHaptics()
 
     val episodesListState = rememberLazyListState()
-    // Hoisted so switching tabs and back keeps the subtitle tab's scroll.
-    val subtitleScrollState = rememberScrollState()
     var loadingNextPage by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -257,15 +226,10 @@ fun PortraitPlayerBottomContent(
                     }
                 }
 
-                if (parsedSubtitles.isNotEmpty() && !isSubtitleHidden) {
-                    Icon(
-                        imageVector = AriaIcons.ClosedCaptions,
-                        contentDescription = "الترجمة مفعّلة",
-                        tint = Color(0xFF2E7D32),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
+        }
+
+        // 2. ACTION ROW            }
         }
 
         // 2. ACTION ROW (iOS-style pill buttons: Quality Dropdown, Speed, Download)
@@ -402,9 +366,9 @@ fun PortraitPlayerBottomContent(
 
             // Source slot. A MAL work offers its installed anime
             // extensions here for an explicit manual switch; a
-            // direct extension work and MovieBox keep a static tag
-            // naming where the stream came from, because there is
-            // no source choice to make for them.
+            // direct extension work keeps a static tag naming where
+            // the stream came from, because there is no source
+            // choice to make for it.
             if (isStream) {
                 var sourceMenuExpanded by remember { mutableStateOf(false) }
                 val sourceChoice = sourceOptions.isNotEmpty() &&
@@ -511,50 +475,23 @@ fun PortraitPlayerBottomContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 3. SEGMENTED TABS ("الحلقات" vs "الترجمة") — the shared sliding
-        // capsule the downloads and history tabs use, so the pill glides
-        // the same way everywhere.
-        val seasonOptions = availableSeasons.ifEmpty {
-            episodes.map { it.season }.distinct().sorted()
+        // 3. EPISODES (or the movie note). Subtitles are burned into
+        // the video, so there is no subtitle tab to offer.
+        if (isTv) {
+            Text(
+                text = if (episodes.isNotEmpty()) {
+                    "الحلقات (${episodes.size})"
+                } else {
+                    "الحلقات"
+                },
+                style = MaterialTheme.typography.titleSmall
+                    .copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
 
-        AriaSegmented(
-            options = listOf(
-                if (isTv && episodes.isNotEmpty()) "الحلقات (${episodes.size})" else "الحلقات",
-                "الترجمة"
-            ),
-            selected = selectedTab,
-            onSelect = { selectedTab = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 4. CONTENT AREA (Tab 0: Episodes / Tab 1: Subtitles)
-        // The same slide-and-fade the downloads/history tabs use: the new
-        // tab arrives from the side its segment sits on. The player runs
-        // left-to-right, so the direction follows the layout direction.
-        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                val forward = targetState > initialState
-                val dir = if (forward xor isRtl) 1 else -1
-                (slideInHorizontally(
-                    animationSpec = tween(250),
-                    initialOffsetX = { full -> dir * full / 6 }
-                ) + fadeIn(tween(250))) togetherWith
-                    (slideOutHorizontally(
-                        animationSpec = tween(250),
-                        targetOffsetX = { full -> -dir * full / 6 }
-                    ) + fadeOut(tween(200)))
-            },
-            label = "player_tab",
-            modifier = Modifier.weight(1f).fillMaxWidth()
-        ) { tab ->
-        Column(modifier = Modifier.fillMaxSize()) {
-        if (tab == 0) {
-            // ===== TAB 0: EPISODES =====
+        Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (isTv) {
                 // Season Chips (if multiple seasons)
                 if (seasonOptions.size > 1) {
@@ -719,7 +656,6 @@ fun PortraitPlayerBottomContent(
                                     EpisodeBadges(
                                         indicators = EpisodeIndicators(
                                             downloaded = ep.isDownloaded,
-                                            subtitle = ep.hasSubtitle,
                                             fillerKind = fillerKindAt(
                                                 fillerByAbsolute,
                                                 episodesBeforeSeason,
@@ -757,7 +693,7 @@ fun PortraitPlayerBottomContent(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "يمكنك التحكم في الترجمة وتأخيرها أو تصغير الشاشة من الأزرار أعلاه.",
+                                text = "يمكنك التحكم في الجودة والسرعة أو تصغير الشاشة من الأزرار أعلاه.",
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                                 fontSize = 13.sp
                             )
@@ -765,182 +701,6 @@ fun PortraitPlayerBottomContent(
                     }
                 }
             }
-        } else {
-            // ===== TAB 1: SUBTITLES =====
-            // Scrollable: the last button of this tab used to sit below the fold
-            // with no way to reach it.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(subtitleScrollState)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                // Status & Toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "حالة الترجمة",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (parsedSubtitles.isNotEmpty()) subtitleStatusText else "لا توجد ملفات ترجمة مدمجة حاليًا",
-                            fontSize = 12.sp,
-                            color = if (parsedSubtitles.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
-                        )
-                        if (parsedSubtitles.isNotEmpty() && !subtitleSourceText.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = subtitleSourceText,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
-                            )
-                        }
-                    }
-
-                    if (parsedSubtitles.isNotEmpty()) {
-                        AriaTextButton(onClick = onToggleSubtitleHidden) {
-                            Text(
-                                text = if (isSubtitleHidden) "إظهار" else "إخفاء",
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
-
-                // Subtitle Delay Offset Row
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "مزامنة توقيت الترجمة",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = "${subtitleTimeOffsetMs / 1000f} ثانية",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AriaTextButton(
-                            onClick = { onSubtitleTimeOffsetChange(subtitleTimeOffsetMs - 500L) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                        ) {
-                            Text("-0.5s", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        }
-                        AriaTextButton(
-                            onClick = { onSubtitleTimeOffsetChange(subtitleTimeOffsetMs - 100L) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                        ) {
-                            Text("-0.1s", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        }
-                        AriaTextButton(
-                            onClick = { onSubtitleTimeOffsetChange(0L) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                        ) {
-                            Text("إعادة ضبط", fontSize = 11.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f))
-                        }
-                        AriaTextButton(
-                            onClick = { onSubtitleTimeOffsetChange(subtitleTimeOffsetMs + 100L) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                        ) {
-                            Text("+0.1s", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        }
-                        AriaTextButton(
-                            onClick = { onSubtitleTimeOffsetChange(subtitleTimeOffsetMs + 500L) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                        ) {
-                            Text("+0.5s", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
-
-                // Size, position and weight — the same three controls the landscape
-                // drawer draws, so the two orientations can no longer disagree.
-                SubtitleStyleControls(
-                    sizeSp = subtitleSize,
-                    yOffsetDp = subtitleYOffset,
-                    weight = subtitleWeight,
-                    onSizeChange = onSubtitleSizeChange,
-                    onYOffsetChange = onSubtitleYOffsetChange,
-                    onWeightChange = onSubtitleWeightChange,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
-
-                // Search Online Subtitles Button
-                AriaTextButton(
-                    onClick = onOpenSubtitleSourceSheet,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Icon(
-                        imageVector = AriaIcons.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "البحث عن ترجمات إضافية (SubDL / OpenSubtitles)",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-        }
-        }
     }
 }
 

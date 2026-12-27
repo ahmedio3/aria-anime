@@ -28,7 +28,7 @@ fun StatusPickerSheet(
      * "make default" action, which would mean nothing there.
      */
     showDefaultOption: Boolean = true,
-    /** True for a TMDB series: «تم» also marks every episode watched. */
+    /** True for a series: «تم» also marks every episode watched. */
     isTvSeries: Boolean = false
 ) {
 

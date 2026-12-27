@@ -15,12 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,19 +22,24 @@ import androidx.compose.ui.unit.dp
 import com.aria.stream.data.local.RecentViewedItem
 import com.aria.stream.data.local.WatchlistEntity
 import com.aria.stream.mal.MalAnime
-import com.aria.stream.mal.MalClient
 import com.aria.stream.ui.components.PosterCard
 import com.aria.stream.ui.components.SkeletonItem
 import com.aria.stream.ui.screens.malParentId
 import com.aria.stream.ui.viewmodel.MovieViewModel
+import com.aria.stream.ui.viewmodel.RequestState
 import com.aria.stream.utils.itemsByKey
 
 /**
- * The MAL ranking rail on the home page. Home is TMDB and MAL only;
- * extension main-page rails live in their own extensions section.
+ * One MAL ranking rail on the home page. The view model owns the
+ * fetch (one state per ranking); this only draws [state] under
+ * [title], with the same skeleton and error/retry face as before.
+ * A null [onRetry] hides a failed rail entirely, for when the
+ * home offline block/banner already carries the fact and the retry.
  */
 @Composable
 fun MalHomeRail(
+    title: String,
+    state: RequestState<List<MalAnime>>,
     viewModel: MovieViewModel,
     watchlistItems: List<WatchlistEntity>,
     onOpenWork: (
@@ -50,42 +49,20 @@ fun MalHomeRail(
         poster: String,
     ) -> Unit,
     onShareMal: (title: String, malId: Int) -> Unit,
+    onRetry: (() -> Unit)? = { viewModel.fetchMalHome() },
 ) {
     val context = LocalContext.current
-    val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    // Start from the cached ranking so returning to Home shows the
-    // rail at once instead of a skeleton and a fresh fetch.
-    var malItems by remember {
-        mutableStateOf(MalClient.cachedRanking().orEmpty())
+    val rowState = rememberSaveable(title, saver = LazyListState.Saver) {
+        LazyListState()
     }
-    var settled by remember { mutableStateOf(MalClient.cachedRanking() != null) }
-    var failed by remember { mutableStateOf(false) }
-    var retryTick by remember { mutableStateOf(0) }
-    val online by com.aria.stream.utils.NetworkMonitor.online
-        .collectAsStateWithLifecycle()
-    // Retries on the button and when the network comes back; a failure
-    // used to delete the rail silently for the whole Home visit.
-    LaunchedEffect(online, retryTick) {
-        if (online && !MalClient.rankingFresh()) {
-            val result = MalClient.ranking()
-            val fresh = result.getOrNull()
-            if (!fresh.isNullOrEmpty()) {
-                malItems = fresh
-                failed = false
-            } else if (malItems.isEmpty()) {
-                failed = true
-            }
-            settled = true
-        } else if (!online && malItems.isEmpty()) {
-            settled = true
-            failed = true
-        }
-    }
-    if (settled && malItems.isEmpty() && !failed) return
+    val malItems = (state as? RequestState.Success)?.data.orEmpty()
+    if (state is RequestState.Success && malItems.isEmpty()) return
+    if (state is RequestState.Error && onRetry == null) return
+    if (state is RequestState.Idle) return
 
     Column {
         Text(
-            text = "أنمي رائج على MAL",
+            text = title,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -94,7 +71,7 @@ fun MalHomeRail(
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
-        if (failed && malItems.isEmpty()) {
+        if (state is RequestState.Error) {
             Text(
                 text = "تعذر تحميل أنمي MAL",
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -102,13 +79,13 @@ fun MalHomeRail(
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
             )
             com.aria.stream.ui.components.AriaTextButton(
-                onClick = { failed = false; settled = false; retryTick++ },
+                onClick = { onRetry?.invoke() },
                 modifier = Modifier.padding(horizontal = 12.dp),
             ) { Text(text = "إعادة المحاولة") }
             Spacer(modifier = Modifier.height(28.dp))
             return@Column
         }
-        if (!settled) {
+        if (state is RequestState.Loading) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -175,8 +152,7 @@ fun MalHomeRail(
                                 posterPath = item.posterUrl.orEmpty(),
                                 mediaType = mediaType,
                                 year = item.year?.toString().orEmpty(),
-                                rating = item.score ?: 0.0,
-                                isMovieBox = false
+                                rating = item.score ?: 0.0
                             )
                         )
                         onOpenWork(

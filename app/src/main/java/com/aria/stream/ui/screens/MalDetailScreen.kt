@@ -121,7 +121,7 @@ fun MalDetailScreen(
     var errorMessage by remember(malId) { mutableStateOf<String?>(null) }
     var retryTrigger by remember { mutableIntStateOf(0) }
     // Saveable, so coming back from the player lands where he left the
-    // page (scroll and how many episodes were drawn), like TMDB.
+    // page (scroll and how many episodes were drawn).
     var visibleCount by rememberSaveable(malId) { mutableIntStateOf(30) }
     val listState = rememberSaveable(
         malId, saver = androidx.compose.foundation.lazy.LazyListState.Saver
@@ -133,8 +133,6 @@ fun MalDetailScreen(
     val downloads by viewModel.downloads.collectAsStateWithLifecycle(
         initialValue = emptyList()
     )
-    val subtitleDownloads by viewModel.subtitleDownloads
-        .collectAsStateWithLifecycle(initialValue = emptyList())
     val watchlistItems by viewModel.watchlist.collectAsStateWithLifecycle()
 
     // Watch order loads beside the page, never in front of it:
@@ -157,7 +155,7 @@ fun MalDetailScreen(
     // never reads as «no episodes» and rows never pop in.
     var episodesSettled by remember(malId) { mutableStateOf(false) }
     var episodesError by remember(malId) { mutableStateOf<String?>(null) }
-    // Filler marks from the same animefillerlist source TMDB uses,
+    // Filler marks from animefillerlist,
     // numbered across the whole series; the watch order supplies
     // how many episodes the earlier MAL entries hold, so a second
     // season's episode 1 is not read as the series' episode 1.
@@ -207,7 +205,6 @@ fun MalDetailScreen(
                     parentId = malParentId(malId),
                     title = loaded.title,
                     posterPath = loaded.posterUrl.orEmpty(),
-                    isMovieBox = false
                 )
                 com.aria.stream.data.local.WorkRefStore.putAsync(
                     context,
@@ -228,7 +225,6 @@ fun MalDetailScreen(
                         mediaType = if (loaded.isMovie) "movie" else "tv",
                         year = loaded.year?.toString().orEmpty(),
                         rating = loaded.score ?: 0.0,
-                        isMovieBox = false
                     )
                 )
             }
@@ -271,7 +267,7 @@ fun MalDetailScreen(
         if (index >= visibleCount) visibleCount = index + 30
     }
     // Where the resume row sits relative to the screen, for the
-    // floating button, the same contract as the TMDB page: hidden
+    // floating button: hidden
     // while the row is on screen, arrow facing it otherwise. The
     // LazyColumn layout info is the measure — header and
     // episodes-head are the two rows above the episodes — and the
@@ -330,11 +326,6 @@ fun MalDetailScreen(
         it.mediaId == malParentId(malId) && it.season == 1 &&
             it.episode == episodeNumber && it.status == "completed" &&
             it.localFilePath.isNotBlank()
-    }
-    fun hasSubtitle(episodeNumber: Int): Boolean = subtitleDownloads.any {
-        (it.tmdbId == malParentId(malId) && it.season == 1 &&
-            it.episode == episodeNumber) ||
-            it.mediaId == "${malParentId(malId)}-s1-e$episodeNumber"
     }
     fun saveWorkRef() {
         com.aria.stream.data.local.WorkRefStore.putAsync(
@@ -398,7 +389,7 @@ fun MalDetailScreen(
                             // length — in two centred lines that wrap
                             // instead of truncating. The badges row
                             // above stays year, score and episode
-                            // count only, like TMDB's.
+                            // count only.
                             val english = loaded.titleEnglish?.takeIf {
                                 it.isNotBlank() &&
                                     !it.equals(loaded.title, ignoreCase = true)
@@ -755,7 +746,6 @@ fun MalDetailScreen(
                                     }
                                     EpisodeStateBadges(
                                         isDownloaded = local != null,
-                                        hasSubtitle = hasSubtitle(episode.number),
                                         modifier = Modifier.padding(top = 4.dp)
                                     )
                                 }
@@ -807,12 +797,10 @@ fun MalDetailScreen(
                 modifier = Modifier.zIndex(0.5f)
             )
         }
-        // The real floating capsule, same as TMDB: share (positive MAL
-        // ids only — a Kitsu-only work has no MAL page to share), my
-        // list with the status long press, and poster/backdrop in the
-        // dots menu (MAL's cover is its poster). No subtitle button:
-        // MAL episodes play through the anime extensions, which bring
-        // their own subtitles.
+        // The floating capsule: share (positive MAL ids only — a
+        // Kitsu-only work has no MAL page to share), my list with the
+        // status long press, and poster/backdrop in the dots menu
+        // (MAL's cover is its poster).
         DetailActionCapsule(
             expanded = menuExpanded,
             onExpandedChange = { menuExpanded = it },
@@ -855,7 +843,7 @@ fun MalDetailScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         )
-        // Out of sight is exactly when it is useful, like TMDB: one
+        // Out of sight is exactly when it is useful: one
         // tap scrolls to the episode he stopped on. It hides while
         // that row is on screen and its arrow faces the row.
         if (loaded != null && !loaded.isMovie && resumeIndex >= 0) {
@@ -1134,7 +1122,6 @@ private fun MalSourceSheet(
                                 episode = episode.number,
                                 isTv = !anime.isMovie,
                                 files = files,
-                                subtitles = links.subtitles,
                                 detailUrl = state.match.detailUrl,
                                 // MAL order in the player tab too: the
                                 // provider's episodes renumbered to
@@ -1569,7 +1556,7 @@ private fun ProviderSourceRow(
 }
 
 /**
- * The one short fact in the badges row, like TMDB's seasons/runtime:
+ * The one short fact in the badges row:
  * episode count, or the film's length. Everything else lives in
  * [malDetailLine] under the English name, so this row never crowds
  * or truncates, and never says «أنمي» on an anime page.

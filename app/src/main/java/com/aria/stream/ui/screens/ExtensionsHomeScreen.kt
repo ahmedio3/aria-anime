@@ -80,7 +80,7 @@ private data class ExtensionRail(
 /**
  * The extensions section: every enabled extension that declares a
  * main page gets its rail here, with «عرض الكل» opening its full
- * browse page. Home stays TMDB and MAL only. The grid/wide choice
+ * browse page. Home stays MAL only. The grid/wide choice
  * is the shared one search uses.
  */
 @Composable
@@ -768,7 +768,6 @@ private fun rememberExtensionItemActions(
                     mediaType = mediaType,
                     year = item.year?.toString().orEmpty(),
                     rating = item.score ?: 0.0,
-                    isMovieBox = false
                 )
             )
             onOpenWork(parentId, mediaType, item.name, item.posterUrl.orEmpty())

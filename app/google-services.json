@@ -90,17 +90,17 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:289243493446:android:6f01ef5e2e6776238c4647",
+        "mobilesdk_app_id": "1:289243493446:android:3de5d66e07821ca18c4647",
         "android_client_info": {
           "package_name": "com.aria.stream.anime"
         }
       },
       "oauth_client": [
         {
-          "client_id": "289243493446-5291kpshmgh6hqoa4mb696ntshoag3cb.apps.googleusercontent.com",
+          "client_id": "289243493446-k8kro42qblklb8q1ri47kvmdveefjmcd.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.aria.stream",
+            "package_name": "com.aria.stream.anime",
             "certificate_hash": "cf3c3da09534d0271f9f328abdb9e66f3e9fc48a"
           }
         },

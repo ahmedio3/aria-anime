@@ -77,7 +77,6 @@ fun SettingsScreen(
     viewModel: MovieViewModel,
     onNavigateToEditName: () -> Unit = {},
     onNavigateToWatchlist: () -> Unit = {},
-    onNavigateToSubtitleDownloads: () -> Unit = {},
     onNavigateToSavedImages: () -> Unit = {},
     onNavigateToTopLiked: () -> Unit = {},
     onNavigateToHistory: () -> Unit = {},
@@ -171,13 +170,6 @@ fun SettingsScreen(
                 iconBackground = PaletteAppleBlue,
                 title = "قائمتي",
                 onClick = onNavigateToWatchlist
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = AriaIcons.ClosedCaptions,
-                iconBackground = PaletteSecondary,
-                title = "الترجمات المنزّلة",
-                onClick = onNavigateToSubtitleDownloads
             )
             SettingsDivider()
             SettingsRow(
@@ -466,7 +458,7 @@ fun PlaybackDownloadSettingsScreen(
                 value = com.aria.stream.utils.PlaybackSettings.speedLabel(defaultSpeed),
                 onClick = { showSpeedSheet = true }
             )
-            // Default quality rows: MovieBox and the extensions,
+            // Default quality row for the extensions,
             // one fixed key each (PlaybackSettings.qualitySources).
             com.aria.stream.utils.PlaybackSettings.qualitySources.forEach { source ->
                 SettingsDivider()
@@ -591,7 +583,7 @@ fun PlaybackDownloadSettingsScreen(
                 icon = Icons.Default.Storage,
                 iconBackground = PaletteSecondary,
                 title = "حجم التنزيلات",
-                subtitle = "الفيديوهات والترجمات المنزّلة على الجهاز",
+                subtitle = "الفيديوهات المنزّلة على الجهاز",
                 value = downloadsSize?.let {
                     com.aria.stream.utils.formatSizeWithUnit(it)
                 } ?: "…"

@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The app's single OkHttp client: one connection pool, one dispatcher and one
- * thread pool for TMDB, MovieBox and everything else.
+ * thread pool for MAL, extensions and everything else.
  *
  * A call that needs to wait longer asks for a derived client with
  * [withReadTimeout] instead of building its own, so the shared pool survives.
@@ -17,7 +17,6 @@ object HttpClients {
 
     private const val CONNECT_SECONDS = 15L
     private const val READ_SECONDS = 20L
-    private const val TMDB_CALL_SECONDS = 20L
 
     private val debugLogInterceptor = Interceptor { chain ->
         val request = chain.request()
@@ -59,18 +58,6 @@ object HttpClients {
     /** Everything the app fetches as data: gated, so a dead network fails fast. */
     val gated: OkHttpClient = base.newBuilder()
         .addInterceptor(offlineGuard)
-        .build()
-
-    /**
-     * TMDB only: the whole call is bounded, connect and read included. A link
-     * that trickles can hold a connect and a read back to back, which is how the
-     * home screen ended up sitting for half a minute.
-     *
-     * Deliberately not on [base]: stream resolution derives from it, and a
-     * call cut in the middle there would kill it.
-     */
-    val tmdb: OkHttpClient = gated.newBuilder()
-        .callTimeout(TMDB_CALL_SECONDS, TimeUnit.SECONDS)
         .build()
 
     /**

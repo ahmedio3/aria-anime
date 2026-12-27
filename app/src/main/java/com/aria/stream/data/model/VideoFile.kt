@@ -1,10 +1,12 @@
 package com.aria.stream.data.model
 
 /**
- * One playable stream, whatever produced it: an extension episode, a
- * downloaded file, or (in the original app) a MovieBox resource. This is
- * the app-wide stream model the player, downloads and quality sheet all
- * speak, so it lives in a neutral package, not under any one source.
+ * One playable stream, whatever produced it: an extension episode or
+ * a downloaded file. This is the app-wide stream model the player,
+ * downloads and quality sheet all speak, so it lives in a neutral
+ * package, not under any one source. Subtitles are burned into the
+ * video or carried by the extension session itself; a stream file
+ * never carries external subtitle tracks of its own.
  */
 data class VideoFile(
     val url: String,
@@ -14,10 +16,6 @@ data class VideoFile(
     val season: Int,                    // 0 for movies
     val episode: Int,                   // 0 for movies
     val resourceId: String,
-    val subtitlesAvailable: Boolean,
-    val hasArabicSubtitle: Boolean,
-    val arabicSubtitleUrl: String?,
-    val allSubtitles: List<Subtitle>,
     val codec: String? = null,
     val duration: Int = 0,              // seconds
     val sourceUrl: String? = null,
@@ -35,12 +33,3 @@ data class VideoFile(
         return com.aria.stream.utils.formatSizeWithUnit(size)
     }
 }
-
-/** One external subtitle track carried alongside a [VideoFile]. */
-data class Subtitle(
-    val languageCode: String,
-    val languageName: String,
-    val url: String,
-    val size: Int = 0,
-    val delay: Int = 0
-)

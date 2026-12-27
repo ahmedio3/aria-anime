@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.ui.components.SharedAsyncImage
-import com.aria.stream.data.remote.TmdbMediaItem
+import com.aria.stream.mal.MalAnime
 import com.aria.stream.ui.components.pressFeedback
 import com.aria.stream.ui.components.rememberPressState
 import kotlinx.coroutines.Job
@@ -58,8 +58,8 @@ private const val FEATURED_AUTO_ADVANCE_MS = 6000L
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FeaturedCarousel(
-    items: List<TmdbMediaItem>,
-    onItemClick: (TmdbMediaItem) -> Unit
+    items: List<MalAnime>,
+    onItemClick: (MalAnime) -> Unit
 ) {
     if (items.isEmpty()) return
 
@@ -162,17 +162,14 @@ fun FeaturedCarousel(
 
 @Composable
 fun FeaturedBackdropCard(
-    item: TmdbMediaItem,
+    item: MalAnime,
     onClick: () -> Unit
 ) {
+    // Wide cover art when the catalog carries it; otherwise the
+    // portrait poster cropped to the card, which reads fine here.
     val backdropUrl = remember(item) {
-        if (!item.backdropPath.isNullOrEmpty()) {
-            "https://image.tmdb.org/t/p/w500${item.backdropPath}"
-        } else if (!item.posterPath.isNullOrEmpty()) {
-            "https://image.tmdb.org/t/p/w500${item.posterPath}"
-        } else {
-            ""
-        }
+        item.backdropUrl?.takeIf { it.isNotBlank() }
+            ?: item.posterUrl.orEmpty()
     }
 
     val (interactionSource, pressed) = rememberPressState()
@@ -192,7 +189,7 @@ fun FeaturedBackdropCard(
         if (backdropUrl.isNotEmpty()) {
             SharedAsyncImage(
                 raw = backdropUrl,
-                contentDescription = item.title ?: item.name,
+                contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -204,7 +201,7 @@ fun FeaturedBackdropCard(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = item.title ?: item.name ?: "",
+                    text = item.title,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp
@@ -235,7 +232,7 @@ fun FeaturedBackdropCard(
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Text(
-                text = item.title ?: item.name ?: "",
+                text = item.title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
@@ -251,7 +248,8 @@ fun FeaturedBackdropCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (item.voteAverage != null && item.voteAverage > 0) {
+                val score = item.score
+                if (score != null && score > 0) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -263,14 +261,14 @@ fun FeaturedBackdropCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "%.1f".format(item.voteAverage),
+                            text = "%.1f".format(score),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color(0xFFFFD700)
                         )
                     }
                 }
 
-                val year = item.releaseDate?.take(4) ?: item.firstAirDate?.take(4) ?: ""
+                val year = item.year?.toString().orEmpty()
                 if (year.isNotEmpty()) {
                     Text(
                         text = year,

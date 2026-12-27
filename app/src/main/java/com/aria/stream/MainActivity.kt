@@ -187,8 +187,9 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
     // extension work needs its saved provider + detail url, so that
     // one route reads Room first; the rest navigate at once.
     val openWorkScope = androidx.compose.runtime.rememberCoroutineScope()
+    // mediaType is kept in the signature every list already calls with;
+    // routing itself is by parent id (and the saved work description).
     fun openWork(parentId: String, mediaType: String, title: String, poster: String) {
-        val type = if (mediaType == "tv") "tv" else "movie"
         fun navigate(route: com.aria.stream.utils.WorkRouting.Route,
                      ref: com.aria.stream.data.local.WorkRefEntity?) {
             val workTitle = title.ifBlank { ref?.title.orEmpty() }
@@ -200,14 +201,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                             "?title=${Uri.encode(workTitle)}" +
                             "&posterUrl=${Uri.encode(workPoster)}"
                     )
-                com.aria.stream.utils.WorkRouting.Kind.MOVIEBOX ->
-                    navController.navigate(
-                        "mb_details/${route.id}/$type" +
-                            "?title=${java.net.URLEncoder.encode(workTitle, "UTF-8")}" +
-                            "&posterUrl=${java.net.URLEncoder.encode(workPoster, "UTF-8")}"
-                    )
-                com.aria.stream.utils.WorkRouting.Kind.TMDB ->
-                    route.id.toIntOrNull()?.let { navController.navigate("detail/$it/$type") }
                 com.aria.stream.utils.WorkRouting.Kind.EXTENSION -> {
                     val provider = ref?.providerName?.ifBlank { ref.lastProvider }.orEmpty()
                     val url = ref?.detailUrl.orEmpty()
@@ -226,12 +219,9 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                         ).show()
                     }
                 }
-                com.aria.stream.utils.WorkRouting.Kind.UNKNOWN ->
-                    android.widget.Toast.makeText(
-                        context,
-                        "تعذّر فتح هذا العمل",
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
+                // A legacy film/series row (or anything this app does
+                // not recognise) opens nothing.
+                com.aria.stream.utils.WorkRouting.Kind.UNKNOWN -> Unit
             }
         }
         val route = com.aria.stream.utils.WorkRouting.routeFor(parentId)
@@ -297,11 +287,8 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
 
     val isSearchActive by movieViewModel.isSearchActive.collectAsStateWithLifecycle()
     val searchQuery by movieViewModel.searchQuery.collectAsStateWithLifecycle()
-    val isMovieBoxMode by movieViewModel.isMovieBoxSearchMode.collectAsStateWithLifecycle()
 
-    val isDetailRoute = currentRoute?.startsWith("detail") == true ||
-                        currentRoute?.startsWith("mb_details") == true ||
-                        currentRoute?.startsWith("ext_details") == true ||
+    val isDetailRoute = currentRoute?.startsWith("ext_details") == true ||
                         currentRoute?.startsWith("mal_details") == true ||
                         currentRoute?.startsWith("mal_watch_order") == true ||
                         currentRoute == "settings-playback-downloads" ||
@@ -504,14 +491,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
             composable("home") {
                 HomeScreen(
                     viewModel = movieViewModel,
-                    onNavigateToDetails = { id, type ->
-                        navController.navigate("detail/$id/$type")
-                    },
-                    onNavigateToMovieBoxDetails = { id, type, title, posterUrl ->
-                        navController.navigate(
-                            "mb_details/$id/$type?title=${java.net.URLEncoder.encode(title, "UTF-8")}&posterUrl=${java.net.URLEncoder.encode(posterUrl, "UTF-8")}"
-                        )
-                    },
                     onNavigateToSettings = {
                         navController.navigate("settings")
                     },
@@ -545,14 +524,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                 WatchlistScreen(
                     viewModel = movieViewModel,
                     onBackClick = { navController.popBackStack() },
-                    onNavigateToDetails = { id, type ->
-                        navController.navigate("detail/$id/$type")
-                    },
-                    onNavigateToMovieBoxDetails = { id, type, title, posterUrl ->
-                        navController.navigate(
-                            "mb_details/$id/$type?title=${java.net.URLEncoder.encode(title, "UTF-8")}&posterUrl=${java.net.URLEncoder.encode(posterUrl, "UTF-8")}"
-                        )
-                    },
                     onOpenWork = { parentId, type, workTitle, poster ->
                         openWork(parentId, type, workTitle, poster)
                     }
@@ -590,13 +561,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                 )
             }
 
-            composable("subtitle-downloads") {
-                SubtitleDownloadsScreen(
-                    viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() }
-                )
-            }
-
             composable("saved-images") {
                 SavedImagesScreen(
                     onBackClick = { navController.popBackStack() },
@@ -631,7 +595,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     viewModel = movieViewModel,
                     onNavigateToEditName = { navController.navigate("edit-name") },
                     onNavigateToWatchlist = { navController.navigate("watchlist") },
-                    onNavigateToSubtitleDownloads = { navController.navigate("subtitle-downloads") },
                     onNavigateToSavedImages = { navController.navigate("saved-images") },
                     onNavigateToTopLiked = { navController.navigate("top-liked") },
                     onNavigateToHistory = { navController.navigate("history") },
@@ -660,7 +623,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
             }
 
             // The extensions section: their main-page rails live here,
-            // reached from Settings only. Home stays TMDB and MAL only,
+            // reached from Settings only. Home stays MAL only,
             // and the bottom bar carries no extensions tab.
             composable("extensions-home") {
                 ExtensionsHomeScreen(
@@ -855,7 +818,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                         }
                     },
                     onOpenLiked = { show ->
-                        openWork(show.tmdbId, show.mediaType, show.title, show.posterPath)
+                        openWork(show.workId, show.mediaType, show.title, show.posterPath)
                     },
                     onOpenDetails = { item ->
                         openWork(item.parentId, item.mediaType, item.title, item.posterPath)
@@ -865,10 +828,12 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     },
                     onViewPoster = { item ->
                         val raw = item.imagePath.ifBlank { item.posterPath }
-                        val url = when {
-                            raw.isBlank() -> ""
-                            raw.startsWith("http") -> com.aria.stream.utils.fullQualityImageUrl(raw)
-                            else -> "https://image.tmdb.org/t/p/original$raw"
+                        // Anime posters are full urls; a bare relative
+                        // path is a legacy row with nothing to show.
+                        val url = if (raw.startsWith("http")) {
+                            com.aria.stream.utils.fullQualityImageUrl(raw)
+                        } else {
+                            ""
                         }
                         if (url.isNotBlank()) {
                             navController.navigate(
@@ -889,69 +854,11 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
             composable("top-liked") {
                 TopLikedScreen(
                     onBackClick = { navController.popBackStack() },
-                    onOpenShow = { tmdbId, mediaType, workTitle, poster ->
-                        openWork(tmdbId, mediaType, workTitle, poster)
+                    onOpenShow = { workId, mediaType, workTitle, poster ->
+                        openWork(workId, mediaType, workTitle, poster)
                     }
                 )
             }
-
-            composable(
-                route = "detail/{mediaId}/{mediaType}",
-                arguments = listOf(
-                    navArgument("mediaId") { type = NavType.IntType },
-                    navArgument("mediaType") { type = NavType.StringType }
-                )
-            ) { backStackEntry ->
-                val mediaId = backStackEntry.arguments?.getInt("mediaId") ?: 0
-                val mediaType = backStackEntry.arguments?.getString("mediaType") ?: "movie"
-
-                DetailScreen(
-                    mediaId = mediaId,
-                    mediaType = mediaType,
-                    viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() },
-                    onViewImage = { url, imgTitle, kind ->
-                        navController.navigate(
-                            "image_viewer?imageUrl=${Uri.encode(url)}&title=${Uri.encode(imgTitle)}&kind=$kind"
-                        )
-                    },
-                    onNavigateToPlayer = { id, title, localPath ->
-                        val encodedId = Uri.encode(id)
-                        val encodedTitle = Uri.encode(title)
-                        val encodedPath = Uri.encode(localPath)
-                        if (localPath.isNotEmpty()) {
-                            navController.navigate("offline_player/$encodedId/$encodedTitle?localFilePath=$encodedPath")
-                        } else {
-                            navController.navigate("offline_player/$encodedId/$encodedTitle?localFilePath=")
-                        }
-                    },
-                    onNavigateToDetails = { id, type ->
-                        navController.navigate("detail/$id/$type")
-                    },
-                    onOpenSimilar = { id, type ->
-                        navController.navigate("similar/$id/$type")
-                    }
-                )
-
-        }
-
-        composable(
-            route = "similar/{mediaId}/{mediaType}",
-            arguments = listOf(
-                navArgument("mediaId") { type = NavType.IntType },
-                navArgument("mediaType") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val similarId = backStackEntry.arguments?.getInt("mediaId") ?: 0
-            val similarType = backStackEntry.arguments?.getString("mediaType") ?: "movie"
-            SimilarShowsScreen(
-                mediaId = similarId,
-                mediaType = similarType,
-                viewModel = movieViewModel,
-                onBackClick = { navController.popBackStack() },
-                onOpenShow = { id, type -> navController.navigate("detail/$id/$type") }
-            )
-        }
 
         composable(
             route = "series_downloads/{seriesId}",
@@ -976,72 +883,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                 }
             )
         }
-
-            composable(
-                route = "mb_details/{mediaId}/{mediaType}?title={title}&posterUrl={posterUrl}",
-                arguments = listOf(
-                    navArgument("mediaId") { type = NavType.StringType },
-                    navArgument("mediaType") { type = NavType.StringType },
-                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("posterUrl") { type = NavType.StringType; defaultValue = "" }
-                )
-            ) { backStackEntry ->
-                val mediaId = backStackEntry.arguments?.getString("mediaId") ?: ""
-                val mediaType = backStackEntry.arguments?.getString("mediaType") ?: "movie"
-                val title = backStackEntry.arguments?.getString("title") ?: ""
-                val posterUrl = backStackEntry.arguments?.getString("posterUrl") ?: ""
-
-                com.aria.stream.ui.screens.MovieBoxDetailScreen(
-                    subjectId = mediaId,
-                    mediaType = mediaType,
-                    titleParams = title,
-                    posterParams = posterUrl,
-                    viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() },
-                    onViewImage = { url, imgTitle, kind ->
-                        navController.navigate(
-                            "image_viewer?imageUrl=${Uri.encode(url)}&title=${Uri.encode(imgTitle)}&kind=$kind"
-                        )
-                    },
-                    onPlayClick = { id, playTitle, season, episode ->
-                        val routedId =
-                            if (season > 0 && episode > 0) "$id-s$season-e$episode" else id
-                        val encodedTitle = java.net.URLEncoder.encode(playTitle, "UTF-8")
-                        navController.navigate("offline_player/$routedId/$encodedTitle?localFilePath=")
-                    },
-                    onNavigateToMovieBoxDetails = { id, type, itemTitle, itemPoster ->
-                        navController.navigate(
-                            "mb_details/$id/$type?title=${java.net.URLEncoder.encode(itemTitle, "UTF-8")}&posterUrl=${java.net.URLEncoder.encode(itemPoster, "UTF-8")}"
-                        )
-                    },
-                    onGenreClick = { genre ->
-                        navController.navigate(
-                            "mb_genre/${java.net.URLEncoder.encode(genre, "UTF-8")}"
-                        )
-                    }
-                )
-            }
-
-            composable(
-                route = "mb_genre/{genre}",
-                arguments = listOf(
-                    navArgument("genre") { type = NavType.StringType }
-                )
-            ) { backStackEntry ->
-                val genre = java.net.URLDecoder.decode(
-                    backStackEntry.arguments?.getString("genre") ?: "", "UTF-8"
-                )
-                com.aria.stream.ui.screens.MovieBoxGenreScreen(
-                    genre = genre,
-                    viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() },
-                    onOpenShow = { id, type, itemTitle, itemPoster ->
-                        navController.navigate(
-                            "mb_details/$id/$type?title=${java.net.URLEncoder.encode(itemTitle, "UTF-8")}&posterUrl=${java.net.URLEncoder.encode(itemPoster, "UTF-8")}"
-                        )
-                    }
-                )
-            }
 
             composable(
                 route = "offline_player/{mediaId}/{title}?localFilePath={localFilePath}",
@@ -1082,14 +923,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
         ) {
             FloatingSearchOverlay(
                 viewModel = movieViewModel,
-                onNavigateToDetails = { id, type ->
-                    navController.navigate("detail/$id/$type")
-                },
-                onNavigateToMovieBoxDetails = { id, type, title, posterUrl ->
-                    navController.navigate(
-                        "mb_details/$id/$type?title=${java.net.URLEncoder.encode(title, "UTF-8")}&posterUrl=${java.net.URLEncoder.encode(posterUrl, "UTF-8")}"
-                    )
-                },
                 onNavigateToExtensionDetail = { provider, url, title, posterUrl ->
                     navController.navigate(
                         "ext_details?provider=${Uri.encode(provider)}" +

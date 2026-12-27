@@ -29,7 +29,6 @@ object PrefsKeys {
     const val SHOW_DOWNLOAD_FAB = "show_dl_fab"
     const val FAB_X = "fab_x"
     const val FAB_Y = "fab_y"
-    const val ARABIC_POSTERS = "arabic_posters"
     const val DEFAULT_WATCH_STATUS = "default_watch_status"
     const val HOME_SHOW_CONTINUE = "home_show_continue"
     const val HOME_SHOW_MY_LIST = "home_show_mylist"
@@ -47,15 +46,10 @@ object PrefsKeys {
     // Cached MAL related_anime response per entry, for the watch
     // order; value is "<epochMillis>|<raw JSON>".
     const val MAL_RELATIONS_PREFIX = "mal_relations_"
-    // Set once the anime-default search entry (MAL) has been applied
-    // over the old factory default, so a later deliberate choice of
-    // TMDB is never overridden again.
-    const val MAL_SEARCH_DEFAULT_APPLIED = "mal_search_default_applied"
     // Wide (one work per row) instead of the poster grid, shared by
     // search results and the extensions section so the choice is one.
     const val WIDE_LIST_MODE = "wide_list_mode"
     const val LIKED_SHOWS = "liked_shows_v1"
-    const val MOVIEBOX_OVERRIDES = "moviebox_overrides_v1"
     const val RECENT_SEARCH_QUERIES = "recent_search_queries"
     // Search mode per recent query ({"query":"mal"}), beside the
     // queries array so the array itself keeps its old shape.
@@ -65,7 +59,6 @@ object PrefsKeys {
     // Shelf deletions, so a removed/finished work does not come back
     // from the account copy on another device ({"tv:<parent>":ts}).
     const val CONTINUE_WATCHING_DELETED = "continue_watching_deleted_v1"
-    const val HAS_FETCHED_SUBTITLE_ONCE = "has_fetched_subtitle_once"
     const val WATCH_STATS = "watch_stats_v1"
 
     // Playback and download settings (1.4.3). Read and written only through
@@ -75,27 +68,15 @@ object PrefsKeys {
     const val AUTO_PLAY_NEXT_EPISODE = "auto_play_next_episode"
     const val AUTO_SKIP_INTRO = "auto_skip_intro"
 
-    // Subtitle provider memory (1.4.3): the last provider that worked for
-    // each title, plus the last one used anywhere. Per-title entries are
-    // built by subtitleProviderFor below.
-    const val SUBTITLE_PROVIDER_LAST = "subtitle_provider_last"
-
-    // Phase D (1.3.98): one flag per store, set only after its JSON data was
-    // written to Room and read back verified. While a flag is unset the JSON
-    // key above is the source; once set, Room is, and the JSON key becomes a
-    // dual-written mirror kept for rollback until two stable releases pass.
+    // One flag per store, set only after its JSON data was written
+    // to Room and read back verified. While a flag is unset the
+    // JSON key above is the source; once set, Room is, and the
+    // JSON key becomes a dual-written mirror.
     const val ROOM_MIGRATED_RECENT = "room_migrated_recent_v1"
-    const val ROOM_MIGRATED_OVERRIDES = "room_migrated_moviebox_overrides_v1"
     const val ROOM_MIGRATED_LIKED = "room_migrated_liked_shows_v1"
     const val ROOM_MIGRATED_CONTINUE = "room_migrated_continue_watching_v1"
     const val ROOM_MIGRATED_POSITIONS = "room_migrated_playback_positions_v1"
     const val ROOM_MIGRATED_STATS = "room_migrated_watch_stats_v1"
-
-    // Keys in FILE_PLAYER.
-    const val SUBTITLE_Y_OFFSET = "sub_y"
-    const val SUBTITLE_SIZE = "sub_size"
-    const val SUBTITLE_WEIGHT = "sub_weight"
-    const val SUBTITLE_TREE_URI = "subtitle_tree_uri"
 
     // Keys in FILE_LOCAL_VIDEOS.
     const val PICKED_FILES = "picked_files"
@@ -107,13 +88,7 @@ object PrefsKeys {
     fun quality(movieTitle: String): String = "q_${movieTitle.replace(" ", "_")}"
     fun playerPosition(itemId: String): String = "pos_$itemId"
     fun playerDuration(itemId: String): String = "dur_$itemId"
-    fun subtitleOffset(itemId: String): String = "sub_offset_$itemId"
-    fun subtitleHidden(itemId: String): String = "sub_hidden_$itemId"
     fun defaultQuality(source: String): String = "default_quality_$source"
-    fun subtitleProviderFor(workId: String): String =
-        "subtitle_provider_${workId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
-    fun subtitlePreviewFor(workId: String): String =
-        "subtitle_preview_${workId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
 }
 
 /**
@@ -134,15 +109,11 @@ object AriaPrefs {
             copyLegacy(context, prefs)
             prefs.edit().putBoolean(PrefsKeys.LEGACY_COPIED, true).apply()
         }
-        // Retired choices: floating menus always match the back button and
-        // catalogue content is always English, so an old saved value must
-        // never resurrect either option.
-        if (prefs.contains(PrefsKeys.FLOATING_MENU_STYLE) ||
-            prefs.contains(PrefsKeys.ARABIC_POSTERS)
-        ) {
+        // Retired choice: floating menus always match the back
+        // button, so an old saved value must never resurrect it.
+        if (prefs.contains(PrefsKeys.FLOATING_MENU_STYLE)) {
             prefs.edit()
                 .remove(PrefsKeys.FLOATING_MENU_STYLE)
-                .remove(PrefsKeys.ARABIC_POSTERS)
                 .apply()
         }
         return prefs

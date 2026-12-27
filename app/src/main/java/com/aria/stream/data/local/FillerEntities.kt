@@ -6,10 +6,11 @@ import androidx.room.PrimaryKey
 /**
  * One episode of an anime, classified by animefillerlist.com. The episode number
  * is absolute across the whole series, which is how that site numbers them.
+ * [workId] is the MAL id (negative for a Kitsu-only work).
  */
-@Entity(tableName = "filler_episodes", primaryKeys = ["tmdbId", "absoluteEpisode"])
+@Entity(tableName = "filler_episodes", primaryKeys = ["workId", "absoluteEpisode"])
 data class FillerEpisodeEntity(
-    val tmdbId: Int,
+    val workId: Int,
     val absoluteEpisode: Int,
     val kind: String
 )
@@ -21,7 +22,7 @@ data class FillerEpisodeEntity(
  */
 @Entity(tableName = "filler_shows")
 data class FillerShowEntity(
-    @PrimaryKey val tmdbId: Int,
+    @PrimaryKey val workId: Int,
     val slug: String,
     val fetchedAt: Long
 )

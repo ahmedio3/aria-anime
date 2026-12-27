@@ -10,7 +10,6 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
@@ -129,6 +128,3 @@ internal fun ExtractorLink.toStreamItem(): ExtensionStreamItem = ExtensionStream
     isDash = isDash,
     extractorData = extractorData,
 )
-
-internal fun SubtitleFile.toSubtitleItem(): ExtensionSubtitleItem =
-    ExtensionSubtitleItem(lang = lang, url = url, headers = headers, langTag = langTag)

@@ -68,10 +68,9 @@ import com.aria.stream.ui.components.pressCombinedClickable
 /**
  * The header every detail page opens with: the full-width backdrop with its
  * gradient, the centred title (long-press copies it), the year / rating /
- * meta badges, and the genre chips. The TMDB movie and TV pages and the
- * MovieBox page each carried their own copy of this; the parameters are
+ * meta badges, and the genre chips; the parameters are
  * exactly the places those copies differed — backdrop height, the centred
- * poster only MovieBox shows, whether the backdrop hides while the player
+ * poster, whether the backdrop hides while the player
  * runs, genre alignment, and the star glyph — so no page changes shape.
  * Everything below the genres (actions, story, episodes) is [content],
  * inside the same padded column the copies used.
@@ -241,8 +240,7 @@ fun DetailHeader(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Genre chips. The TMDB pages centre them and always reserve the
-        // space below; the MovieBox page aligns them to the end and only
+        // Genre chips, centred, reserving the space below; only
         // when there are genres at all.
         if (genresCentered) {
             Row(

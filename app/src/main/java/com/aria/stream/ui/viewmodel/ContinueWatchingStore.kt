@@ -1,5 +1,7 @@
 package com.aria.stream.ui.viewmodel
 
+import com.aria.stream.utils.MediaIds
+
 import com.aria.stream.utils.PrefsKeys
 
 import android.content.SharedPreferences
@@ -83,12 +85,12 @@ class ContinueWatchingStore(
                 // Legacy entries whose episode ids (including the old
                 // "-afy" form) were stored as movies: the id itself
                 // still says season/episode.
-                val tvInfo = SubtitleHelper.parseTvMediaId(id)
+                val tvInfo = MediaIds.parseTvMediaId(id)
                 list.add(
                     ContinueWatchingItem(
                         // One shelf identity per episode, whatever
                         // source suffix the download row carried.
-                        id = SubtitleHelper.canonicalMediaId(id),
+                        id = MediaIds.canonicalMediaId(id),
                         parentId = tvInfo?.parentId ?: parentId,
                         title = obj.optString("title", ""),
                         episodeTitle = obj.optString("episodeTitle", ""),
@@ -101,7 +103,6 @@ class ContinueWatchingStore(
                         durationMs = obj.optLong("durationMs", 0L),
                         updatedAt = obj.optLong("updatedAt", 0L),
                         localFilePath = obj.optString("localFilePath", ""),
-                        isMovieBox = obj.optBoolean("isMovieBox", false)
                     )
                 )
             }
@@ -136,7 +137,6 @@ class ContinueWatchingStore(
                 obj.put("durationMs", item.durationMs)
                 obj.put("updatedAt", item.updatedAt)
                 obj.put("localFilePath", item.localFilePath)
-                obj.put("isMovieBox", item.isMovieBox)
                 arr.put(obj)
             }
             sharedPrefs.edit().putString(PrefsKeys.CONTINUE_WATCHING, arr.toString()).apply()
@@ -199,7 +199,6 @@ class ContinueWatchingStore(
             obj.put("positionMs", item.positionMs)
             obj.put("durationMs", item.durationMs)
             obj.put("updatedAt", item.updatedAt)
-            obj.put("isMovieBox", item.isMovieBox)
             arr.put(obj)
         }
         root.put("items", arr)
@@ -250,12 +249,12 @@ class ContinueWatchingStore(
 
     /** Drops one entry (the whole series for an episode id) from the shelf. */
     fun remove(mediaId: String) {
-        val tvInfo = SubtitleHelper.parseTvMediaId(mediaId)
-        val canonical = SubtitleHelper.canonicalMediaId(mediaId)
+        val tvInfo = MediaIds.parseTvMediaId(mediaId)
+        val canonical = MediaIds.canonicalMediaId(mediaId)
         val current = _continueWatching.value
         val cleaned = current.filterNot {
             if (tvInfo != null) it.mediaType == "tv" && it.parentId == tvInfo.parentId
-            else SubtitleHelper.canonicalMediaId(it.id) == canonical
+            else MediaIds.canonicalMediaId(it.id) == canonical
         }
         if (cleaned.size != current.size) {
             val removedKeys = current
@@ -284,7 +283,6 @@ class ContinueWatchingStore(
                 durationMs = it.durationMs,
                 updatedAt = it.updatedAt,
                 localFilePath = it.localFilePath,
-                isMovieBox = it.isMovieBox
             )
         }
 
@@ -320,8 +318,8 @@ class ContinueWatchingStore(
                     } else {
                         _continueWatching.value = shape(rows.map {
                             ContinueWatchingItem(
-                                id = SubtitleHelper.canonicalMediaId(it.id),
-                                parentId = SubtitleHelper.parentMediaId(it.parentId),
+                                id = MediaIds.canonicalMediaId(it.id),
+                                parentId = MediaIds.parentMediaId(it.parentId),
                                 title = it.title,
                                 episodeTitle = it.episodeTitle,
                                 posterPath = it.posterPath,
@@ -333,7 +331,6 @@ class ContinueWatchingStore(
                                 durationMs = it.durationMs,
                                 updatedAt = it.updatedAt,
                                 localFilePath = it.localFilePath,
-                                isMovieBox = it.isMovieBox
                             )
                         })
                     }
@@ -462,8 +459,8 @@ internal fun parseCloudShelf(
         if (id.isEmpty() || parentId.isEmpty()) continue
         items.add(
             ContinueWatchingItem(
-                id = SubtitleHelper.canonicalMediaId(id),
-                parentId = SubtitleHelper.parentMediaId(parentId),
+                id = MediaIds.canonicalMediaId(id),
+                parentId = MediaIds.parentMediaId(parentId),
                 title = obj.optString("title", ""),
                 episodeTitle = obj.optString("episodeTitle", ""),
                 posterPath = obj.optString("posterPath", ""),
@@ -475,7 +472,6 @@ internal fun parseCloudShelf(
                 durationMs = obj.optLong("durationMs", 0L),
                 updatedAt = obj.optLong("updatedAt", 0L),
                 localFilePath = "",
-                isMovieBox = obj.optBoolean("isMovieBox", false)
             )
         )
     }

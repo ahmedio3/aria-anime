@@ -81,10 +81,3 @@ object ShareLinks {
     /** intent://show/mal/<id>#Intent;scheme=aria-anime;package=...;end */
     fun intentUrl(mediaType: String, id: String): String =
         "intent://show/$mediaType/$id#Intent;scheme=$SCHEME;package=$PACKAGE_NAME;end"
-
-    /**
-     * Legacy id-shape check kept while the old work-identity code is
-     * removed: MovieBox subject ids were 19 digits, TMDB ids short.
-     */
-    fun isMovieBoxId(id: String): Boolean = id.length >= 10
-}

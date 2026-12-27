@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -64,7 +63,6 @@ import com.aria.stream.ui.components.detail.DetailBackButton
 import com.aria.stream.ui.components.detail.DetailLikeAction
 import com.aria.stream.ui.components.detail.DownloadQualitySheet
 import com.aria.stream.ui.components.detail.EpisodeStateBadges
-import com.aria.stream.ui.components.detail.SubtitleDownloadSheet
 import com.aria.stream.ui.components.detail.DetailHeader
 import com.aria.stream.ui.components.detail.DetailOverviewSection
 import com.aria.stream.ui.components.detail.DetailPrimaryActionButton
@@ -127,8 +125,7 @@ fun ExtensionDetailScreen(
                 viewModel.rememberPlaybackSource(
                     parentId = parentId,
                     title = loaded.name,
-                    posterPath = loaded.posterUrl.orEmpty(),
-                    isMovieBox = false
+                    posterPath = loaded.posterUrl.orEmpty()
                 )
                 // The saved description is what lets every list reopen
                 // this work and the player rebuild its session later.
@@ -152,8 +149,7 @@ fun ExtensionDetailScreen(
                         posterPath = loaded.posterUrl.orEmpty(),
                         mediaType = if (loaded.episodes.isNotEmpty()) "tv" else "movie",
                         year = loaded.year?.toString().orEmpty(),
-                        rating = loaded.score ?: 0.0,
-                        isMovieBox = false
+                        rating = loaded.score ?: 0.0
                     )
                 )
             }
@@ -182,13 +178,10 @@ fun ExtensionDetailScreen(
     ) { androidx.compose.foundation.lazy.LazyListState() }
     var menuExpanded by remember { mutableStateOf(false) }
     BackHandler(enabled = menuExpanded) { menuExpanded = false }
-    var showSubtitleSheet by remember { mutableStateOf(false) }
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle(
         initialValue = emptyList()
     )
-    val subtitleDownloads by viewModel.subtitleDownloads
-        .collectAsStateWithLifecycle(initialValue = emptyList())
     val watchlistItems by viewModel.watchlist.collectAsStateWithLifecycle()
     val parentId = ExtensionHost.parentIdFor(providerName, detailUrl)
     LaunchedEffect(seasons, groups) {
@@ -274,12 +267,6 @@ fun ExtensionDetailScreen(
             it.episode == episode && it.status == "completed" &&
             it.localFilePath.isNotBlank()
     }
-    fun hasSubtitle(season: Int, episode: Int): Boolean =
-        subtitleDownloads.any {
-            (it.tmdbId == parentId && it.season == season &&
-                it.episode == episode) ||
-                it.mediaId == "$parentId-s$season-e$episode"
-        }
     fun saveWorkRef() {
         com.aria.stream.data.local.WorkRefStore.putAsync(
             context,
@@ -303,7 +290,7 @@ fun ExtensionDetailScreen(
         data: String,
         season: Int,
         episode: Int,
-        onFiles: (List<VideoFile>, List<com.aria.stream.extensions.ExtensionSubtitleItem>) -> Unit,
+        onFiles: (List<VideoFile>) -> Unit,
     ) {
         if (resolvingKey != null) return
         resolvingKey = data
@@ -320,7 +307,7 @@ fun ExtensionDetailScreen(
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
-                        onFiles(files, links.subtitles)
+                        onFiles(files)
                     }
                 }
                 .onFailure {
@@ -336,7 +323,7 @@ fun ExtensionDetailScreen(
 
     fun play(data: String, season: Int, episode: Int, playTitle: String) {
         val current = loaded ?: return
-        resolve(data, season, episode) { files, subtitles ->
+        resolve(data, season, episode) { files ->
             val parentId = ExtensionHost.parentIdFor(providerName, detailUrl)
             val mediaId = ExtensionHost.mediaIdFor(parentId, season, episode, isTv)
             ExtensionHost.playbackSession = ExtensionHost.PlaybackSession(
@@ -350,7 +337,6 @@ fun ExtensionDetailScreen(
                 episode = episode,
                 isTv = isTv,
                 files = files,
-                subtitles = subtitles,
                 detailUrl = detailUrl,
                 episodes = current.episodes.filter { episode ->
                     selectedGroup == null || episode.group == selectedGroup
@@ -371,7 +357,7 @@ fun ExtensionDetailScreen(
         stillPath: String,
     ) {
         val current = loaded ?: return
-        resolve(data, season, episode) { files, _ ->
+        resolve(data, season, episode) { files ->
             val downloadable = files.filter { it.streamType != "hls" }
             if (downloadable.isEmpty()) {
                 Toast.makeText(
@@ -711,7 +697,6 @@ fun ExtensionDetailScreen(
                                 fallbackPoster = loaded.posterUrl.orEmpty(),
                                 resolving = resolvingKey == episode.data,
                                 isDownloaded = local != null,
-                                hasSubtitle = hasSubtitle(season, number),
                                 isLastWatched = isResume,
                                 progressFraction = if (isResume) {
                                     resumeItem?.let {
@@ -887,10 +872,10 @@ fun ExtensionDetailScreen(
                 modifier = Modifier.zIndex(0.5f)
             )
         }
-        // The real floating capsule, same as TMDB: share (an aria://ext
-        // link back to this page, plus the extension's own url as text),
-        // subtitle download, my list with the status long press, and
-        // poster/backdrop in the dots menu.
+        // The real floating capsule: share (an aria://ext link back to
+        // this page, plus the extension's own url as text), my list
+        // with the status long press, and poster/backdrop in the dots
+        // menu.
         DetailActionCapsule(
             expanded = menuExpanded,
             onExpandedChange = { menuExpanded = it },
@@ -926,7 +911,6 @@ fun ExtensionDetailScreen(
                     ) + "\n" + detailUrl
                 )
             },
-            onDownloadSubtitle = { showSubtitleSheet = true },
             posterUrl = loaded?.posterUrl ?: posterParams,
             backdropUrl = loaded?.backgroundPosterUrl
                 ?: loaded?.posterUrl ?: posterParams,
@@ -967,18 +951,6 @@ fun ExtensionDetailScreen(
             }
         )
     }
-    if (showSubtitleSheet) {
-        SubtitleDownloadSheet(
-            workId = parentId,
-            title = loaded?.name ?: titleParams,
-            posterPath = loaded?.posterUrl ?: posterParams,
-            isTv = isTv,
-            season = if (isTv) resumeItem?.season ?: selectedSeason else 0,
-            episode = if (isTv) resumeItem?.episode ?: 1 else 0,
-            viewModel = viewModel,
-            onDismiss = { showSubtitleSheet = false }
-        )
-    }
 }
 
 private data class DownloadChoices(
@@ -999,7 +971,6 @@ private fun ExtensionEpisodeRow(
     onPlay: () -> Unit,
     onDownload: () -> Unit,
     isDownloaded: Boolean = false,
-    hasSubtitle: Boolean = false,
     isLastWatched: Boolean = false,
     progressFraction: Float? = null,
 ) {
@@ -1037,7 +1008,7 @@ private fun ExtensionEpisodeRow(
                 text = if (resolving) {
                     "جارٍ جلب الروابط…"
                 } else {
-                    episodeSubtitle(episode, number)
+                    episodeMetaLine(episode, number)
                 },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
@@ -1055,7 +1026,6 @@ private fun ExtensionEpisodeRow(
             }
             EpisodeStateBadges(
                 isDownloaded = isDownloaded,
-                hasSubtitle = hasSubtitle,
                 isLastWatched = isLastWatched,
                 progressFraction = progressFraction,
                 modifier = Modifier.padding(top = 4.dp)
@@ -1104,7 +1074,7 @@ private fun groupLabel(group: String): String = when {
     else -> group
 }
 
-private fun episodeSubtitle(
+private fun episodeMetaLine(
     episode: ExtensionEpisodeItem,
     number: Int,
 ): String {

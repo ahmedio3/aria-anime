@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import com.aria.stream.ui.components.downloads.subtitleIndexOf
 import com.aria.stream.ui.components.AriaIcons
 import com.aria.stream.ui.components.downloads.*
 import com.aria.stream.ui.viewmodel.MovieViewModel
@@ -53,10 +52,6 @@ fun DownloadsScreen(
 ) {
     val context = LocalContext.current
     val downloads by viewModel.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
-    // Built once for the whole list so no row re-scans the subtitle table.
-    val subtitleDownloads by viewModel.subtitleDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
-    val subtitleIndex = remember(subtitleDownloads) { subtitleIndexOf(subtitleDownloads) }
-
     // Files can be gone while the app runs (cleared storage, restored backup):
     // re-check the completed rows each time this screen opens. Only rows whose
     // file vanished are written, so the list is not reloaded.
@@ -163,7 +158,6 @@ fun DownloadsScreen(
                                         DownloadItemRow(
                                             item = item,
                                             viewModel = viewModel,
-                                            subtitleIndex = subtitleIndex,
                                             onPlayClick = { path ->
                                                 if (path != null) {
                                                     onNavigateToPlayer(item.id, item.title, path)

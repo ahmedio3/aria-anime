@@ -205,7 +205,7 @@ object MalMatching {
 
     /**
      * The providers a MAL work may play through: installed, enabled
-     * anime extensions only — never MovieBox or a film-only
+     * anime extensions only — never a film-only
      * provider. Witanime and Akwam declare TvSeries/Movie in the
      * repository index, so series-capable providers stay and
      * declared-anime ones order first. The detail page's source

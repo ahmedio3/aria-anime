@@ -5,20 +5,17 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * Room tables for the stores that used to live as JSON blobs in
- * SharedPreferences (phase D migration, 1.3.98).
- *
- * The legacy JSON keys are neither deleted nor stopped in this release: every
- * store dual-writes its JSON mirror and dual-reads behind a migration flag,
- * so rolling back to the previous build loses nothing. The JSON keys go away
- * only after two stable releases on Room.
+ * Room tables for the stores that also keep a JSON mirror in
+ * SharedPreferences: each store dual-writes its mirror and
+ * dual-reads behind a migration flag, so the JSON key is never
+ * the only copy of anything.
  */
 
 /**
  * One recent search query; [position] keeps the newest-first
- * order and [mode] the search entry it was made in ("mal",
- * "tmdb", "moviebox", "ext:<provider>"), empty for searches saved
- * before modes were kept.
+ * order and [mode] the search entry it was made in ("mal" or
+ * "ext:<provider>"), empty for searches saved before modes
+ * were kept.
  */
 @Entity(tableName = "recent_searches")
 data class RecentSearchEntity(
@@ -36,29 +33,16 @@ data class RecentViewedEntity(
     val mediaType: String,
     val year: String,
     val rating: Double,
-    val isMovieBox: Boolean,
     val viewedAt: Long,
     val position: Int
 )
 
-/** A MovieBox title picked by hand for one TMDB title, keyed by the TMDB id. */
-@Entity(tableName = "moviebox_overrides")
-data class MovieBoxOverrideEntity(
-    @PrimaryKey val parentId: String,
-    val subjectId: String,
-    val title: String,
-    val posterUrl: String,
-    val type: String,
-    val seasonOverride: Int?,
-    val episodeOffset: Int,
-    val createdAt: Long
-)
 
 /** Local mirror of one liked title (the cloud documents carry no title). */
 @Entity(tableName = "liked_shows")
 data class LikedShowEntity(
     @PrimaryKey val mediaKey: String,
-    val tmdbId: String,
+    val workId: String,
     val mediaType: String,
     val title: String,
     val posterPath: String,
@@ -80,8 +64,7 @@ data class ContinueWatchingEntity(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
-    val localFilePath: String,
-    val isMovieBox: Boolean
+    val localFilePath: String
 )
 
 /**
@@ -111,7 +94,7 @@ data class PlaybackPositionEntity(
  * through the same provider: it carries the provider and detail url,
  * the provider that last played it, the dub/sub group and the last
  * season/episode — never a stream link, which would be dead by then.
- * [kind] is one of tmdb, moviebox, mal, extension.
+ * [kind] is one of mal, extension.
  */
 @Entity(tableName = "work_refs")
 data class WorkRefEntity(

@@ -142,7 +142,7 @@ fun WideShowRow(
     posterRaw: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** A landscape image the source itself provides (TMDB backdrop,
+    /** A landscape image the source itself provides (a backdrop,
      * an extension section that declares horizontal images). */
     landscapeRaw: String = "",
     rating: Double = 0.0,

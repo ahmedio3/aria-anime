@@ -46,19 +46,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.data.local.DownloadEntity
-import com.aria.stream.data.local.SeasonMetaEntity
-import com.aria.stream.data.remote.TmdbSeason
-import com.aria.stream.ui.components.DownloadedSubtitleBrowser
-import com.aria.stream.ui.components.SubtitleBatchSheet
-import com.aria.stream.ui.components.SubtitleSourceSheet
 import com.aria.stream.ui.theme.PaletteMutedRed
 import com.aria.stream.ui.viewmodel.MovieViewModel
-import com.aria.stream.ui.viewmodel.RequestState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.aria.stream.utils.itemsByKey
-import com.aria.stream.ui.components.episode.fillerEpisodesBefore
 import com.aria.stream.ui.components.AriaButton
 import com.aria.stream.ui.components.AriaTextButton
 import com.aria.stream.ui.components.pressClickable
@@ -80,9 +73,6 @@ fun SeriesDetailPage(
 ) {
     val context = LocalContext.current
     val downloads by viewModel.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
-    // One index for every episode row in the list.
-    val subtitleDownloads by viewModel.subtitleDownloads.collectAsStateWithLifecycle(initialValue = emptyList())
-    val subtitleIndex = remember(subtitleDownloads) { subtitleIndexOf(subtitleDownloads) }
     val downloadedEpisodes = remember(downloads, seriesId) {
         downloads.filter { it.mediaType == "tv" && it.mediaId == seriesId }
     }
@@ -117,7 +107,7 @@ fun SeriesDetailPage(
     }
     val resumeScope = rememberCoroutineScope()
     val posterPath = downloadedEpisodes.firstOrNull { it.posterPath.isNotBlank() }?.posterPath ?: ""
-    // Total combined file size of all the series' downloaded episodes (for the header subtitle)
+    // Total combined file size of all the series' downloaded episodes (for the header detail)
     val totalDownloadedBytes = downloadedEpisodes.sumOf { it.totalBytes }
     val totalSizeText = formatBytes(totalDownloadedBytes)
 
@@ -128,10 +118,6 @@ fun SeriesDetailPage(
     val seasonPrefs = context.getSharedPreferences(PrefsKeys.FILE_SERIES_SEASON, Context.MODE_PRIVATE)
     var selectedSeasonNumber by remember { mutableIntStateOf(seasonPrefs.getInt(PrefsKeys.season(seriesId), 1)) }
 
-    val mainPrefs = com.aria.stream.utils.AriaPrefs.get(context)
-    var hasFetchedSubtitleOnce by remember { mutableStateOf(mainPrefs.getBoolean(PrefsKeys.HAS_FETCHED_SUBTITLE_ONCE, false)) }
-
-    var showDownloadNewSheet by remember { mutableStateOf(false) }
     var selectedForContextMenu by remember { mutableStateOf<String?>(null) }
     // The row that was most recently the context-menu target. On close it is held at full opacity
     // (snap, no dip) so the shared dimAlpha can safely tween back to 1 on BOTH open and close
@@ -162,72 +148,29 @@ fun SeriesDetailPage(
     // series screen and the player.
     var fillerByAbsolute by remember(seriesId) { mutableStateOf<Map<Int, String>>(emptyMap()) }
     LaunchedEffect(seriesId, seriesTitle) {
-        val id = seriesId.toIntOrNull() ?: 0
+        // A MAL work's parent id is "ext_mal<malId>"; its filler key is the
+        // negative MAL id. A direct extension work has no numeric id, so the
+        // title alone carries the lookup.
+        val id = seriesId.removePrefix("ext_mal").toIntOrNull()?.let { -it } ?: 0
         // This page opens before the download list has loaded, and the title is a
         // placeholder then. Asking with it used to record "no filler" for the show
         // and hide the tags on every screen afterwards, so it waits for the real one.
         val title = seriesTitle.trim()
-        if (id > 0 && title.length >= 3 && title != "مسلسل") {
+        if (title.length >= 3 && title != "مسلسل") {
             fillerByAbsolute = viewModel.fillerFor(id, title)
         }
     }
 
-    // Offline season-metadata fallback (cached from prior successful network fetches)
-    var seasonMetaList by remember { mutableStateOf<List<SeasonMetaEntity>>(emptyList()) }
-    LaunchedEffect(seriesId) {
-        val parsedId = seriesId.toIntOrNull() ?: 0
-        if (parsedId > 0) {
-            runCatching { seasonMetaList = viewModel.getSeasonMeta(parsedId) }
-        }
-    }
-
-    // Load TMDB Series Details to fetch seasons list and correct total episodes count from server
-    LaunchedEffect(seriesId) {
-        val parsedId = seriesId.toIntOrNull() ?: 0
-        if (parsedId > 0) {
-            viewModel.fetchTvDetails(parsedId)
-        }
-    }
-
-    val tvDetailsMap by viewModel.tvDetails.collectAsStateWithLifecycle()
-    val parsedSeriesIntId = seriesId.toIntOrNull() ?: 0
-    val tvDetailsState = tvDetailsMap[parsedSeriesIntId]
-
-    // Extracted seasons list: network authoritative; else Room season_meta fallback; else downloaded-only
-    val seasons = remember(tvDetailsState, seasonMetaList, downloadedEpisodes) {
-        if (tvDetailsState is RequestState.Success) {
-            tvDetailsState.data.seasons?.filter { it.seasonNumber > 0 } ?: emptyList()
-        } else if (seasonMetaList.isNotEmpty()) {
-            seasonMetaList
-                .filter { it.tmdbId == parsedSeriesIntId }
-                .map { meta ->
-                    com.aria.stream.data.remote.TmdbSeason(
-                        id = meta.seasonNumber,
-                        seasonNumber = meta.seasonNumber,
-                        episodeCount = meta.episodeCount,
-                        name = meta.name,
-                        posterPath = null
-                    )
-                }
-        } else {
-            // Fallback using downloaded episodes content
-            val downloadedSeasons = downloadedEpisodes.map { it.season }.distinct().sorted()
-            downloadedSeasons.map { sNo ->
-                com.aria.stream.data.remote.TmdbSeason(
-                    id = sNo,
-                    seasonNumber = sNo,
-                    episodeCount = downloadedEpisodes.filter { it.season == sNo }.size,
-                    name = "الموسم $sNo",
-                    posterPath = null
-                )
-            }
-        }
+    // Seasons come from the downloaded rows themselves: there is no
+    // catalogue metadata behind this page any more.
+    val seasons = remember(downloadedEpisodes) {
+        downloadedEpisodes.map { it.season }.distinct().sorted()
     }
 
     // Keep selected season number constrained
     LaunchedEffect(seasons) {
-        if (seasons.isNotEmpty() && seasons.none { it.seasonNumber == selectedSeasonNumber }) {
-            selectedSeasonNumber = seasons.first().seasonNumber
+        if (seasons.isNotEmpty() && selectedSeasonNumber !in seasons) {
+            selectedSeasonNumber = seasons.first()
         }
     }
 
@@ -238,17 +181,6 @@ fun SeriesDetailPage(
         }
     }
 
-    // Run season loader from TMDB to dynamically retrieve remaining episodes checklist
-    LaunchedEffect(seriesId, selectedSeasonNumber) {
-        val tvId = seriesId.toIntOrNull() ?: 0
-        if (tvId > 0) {
-            viewModel.fetchSeasonDetails(tvId, selectedSeasonNumber)
-        }
-    }
-
-    val seasonDetailsStateMap by viewModel.seasonDetails.collectAsStateWithLifecycle()
-    val seasonDetailState = seasonDetailsStateMap["$seriesId-$selectedSeasonNumber"]
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -258,7 +190,7 @@ fun SeriesDetailPage(
     ) {
         PillHeader(
             title = seriesTitle,
-            subtitle = totalSizeText,
+            detail = totalSizeText,
             onBack = onBack,
             onPillClick = { onPillClick(seriesTitle, posterPath) },
             modifier = Modifier.alpha(dimAlpha)
@@ -272,15 +204,9 @@ fun SeriesDetailPage(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(seasons, key = { it.seasonNumber }) { s ->
-                val isSelected = selectedSeasonNumber == s.seasonNumber
-                val downloadedCount = downloadedEpisodes.count { it.season == s.seasonNumber }
-
-                // Total count mapping
-                var totalCountText = s.episodeCount?.toString() ?: "0"
-                if (isSelected && seasonDetailState is RequestState.Success) {
-                    totalCountText = (seasonDetailState.data.episodes?.size ?: s.episodeCount ?: 0).toString()
-                }
+            items(seasons, key = { it }) { s ->
+                val isSelected = selectedSeasonNumber == s
+                val downloadedCount = downloadedEpisodes.count { it.season == s }
 
                 Box {
                     val haptics = rememberAriaHaptics()
@@ -289,10 +215,10 @@ fun SeriesDetailPage(
                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         onClick = {
                             if (!isSelected) haptics(AriaHaptic.SeasonSwitch)
-                            selectedSeasonNumber = s.seasonNumber
-                            seasonPrefs.edit().putInt(PrefsKeys.season(seriesId), s.seasonNumber).apply()
+                            selectedSeasonNumber = s
+                            seasonPrefs.edit().putInt(PrefsKeys.season(seriesId), s).apply()
                         },
-                        onLongClick = { seasonMenuSeason = s.seasonNumber }
+                        onLongClick = { seasonMenuSeason = s }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -300,13 +226,13 @@ fun SeriesDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "الموسم ${s.seasonNumber}",
+                                text = "الموسم $s",
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp
                             )
                             Text(
-                                text = "($downloadedCount/$totalCountText)",
+                                text = "($downloadedCount)",
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 10.sp
@@ -315,7 +241,7 @@ fun SeriesDetailPage(
                     }
 
                     AriaMenu(
-                        expanded = seasonMenuSeason == s.seasonNumber,
+                        expanded = seasonMenuSeason == s,
                         onDismiss = { seasonMenuSeason = null }
                         ) {
                         AriaMenuRow(
@@ -325,7 +251,7 @@ fun SeriesDetailPage(
                             onClick = {
                                 seasonMenuSeason = null
                                 selectionMode = true
-                                selectedIds = downloadedEpisodes.filter { it.season == s.seasonNumber }.map { it.id }.toSet()
+                                selectedIds = downloadedEpisodes.filter { it.season == s }.map { it.id }.toSet()
                             }
                         )
                         AriaMenuRow(
@@ -334,7 +260,7 @@ fun SeriesDetailPage(
                             destructive = true,
                             onClick = {
                                 seasonMenuSeason = null
-                                showSeasonDeleteConfirm = s.seasonNumber
+                                showSeasonDeleteConfirm = s
                             }
                         )
                     }
@@ -393,17 +319,14 @@ fun SeriesDetailPage(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (!hasFetchedSubtitleOnce) {
-                        item {
-                            Text(
-                                text = "اضغط مطوّلًا على الحلقة ثم اختر تنزيل الترجمة. تُنزَّل الترجمة تلقائيًا عند فتح الحلقة، لكن ذلك يتطلب اتصالًا بالإنترنت، لذا فإن تنزيل الترجمة مسبقًا أكثر ضمانًا.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp, end = 4.dp)
-                            )
+                    // Filler numbering is absolute across the series; with
+                    // only local rows, earlier seasons contribute their
+                    // highest downloaded episode number.
+                    val episodesBeforeSeason = seasons.filter { it in 1 until season }
+                        .sumOf { earlier ->
+                            downloadedEpisodes.filter { it.season == earlier }
+                                .maxOfOrNull { it.episode } ?: 0
                         }
-                    }
-                    val episodesBeforeSeason = fillerEpisodesBefore(seasons, season)
                     itemsByKey(listForSeason, id = { it.id }) { rawItem ->
                         Box(
                             modifier = if (rawItem.id == lastWatchedEpisodeId) {
@@ -418,19 +341,14 @@ fun SeriesDetailPage(
                                 Modifier
                             }
                         ) {
-                        val tmdbStill = (seasonDetailState as? RequestState.Success)
-                            ?.data?.episodes?.firstOrNull { it.episodeNumber == rawItem.episode }
-                            ?.stillPath ?: ""
                         val item = rawItem.copy(
-                            posterPath = rawItem.posterPath.ifBlank { posterPath },
-                            stillPath = rawItem.stillPath.ifBlank { tmdbStill }
+                            posterPath = rawItem.posterPath.ifBlank { posterPath }
                         )
                         CompactEpisodeRow(
                             fillerKind = fillerByAbsolute[episodesBeforeSeason + item.episode],
                             isLastWatched = item.id == lastWatchedEpisodeId,
                             item = item,
                             viewModel = viewModel,
-                            subtitleIndex = subtitleIndex,
                             onPlayClick = { path ->
                                 if (path != null) {
                                     onNavigateToPlayer(item.id, item.title, path)
@@ -442,7 +360,6 @@ fun SeriesDetailPage(
                             isContextMenuTarget = selectedForContextMenu == item.id,
                             menuOpen = selectedForContextMenu != null,
                             lastTargetId = lastContextMenuTarget,
-                            onSubtitleFetched = { hasFetchedSubtitleOnce = true },
                             durationCache = durationCache,
                             sizeCache = sizeCache,
                             onLongClick = {
@@ -487,10 +404,8 @@ fun SeriesDetailPage(
                     val seasonEpisodes = downloadedEpisodes
                         .filter { it.season == selectedSeasonNumber }
                         .sortedBy { it.episode }
-                    // The subtitle hint, when shown, is one extra row on top.
-                    val headerRows = if (!hasFetchedSubtitleOnce) 1 else 0
                     val targetIndex = seasonEpisodes
-                        .indexOfFirst { it.id == lastWatched.id } + headerRows
+                        .indexOfFirst { it.id == lastWatched.id }
                     val visibleRow = info?.visibleItemsInfo
                         ?.firstOrNull { it.key == lastWatched.id }
                     when {
@@ -542,13 +457,12 @@ fun SeriesDetailPage(
                                 val seasonEpisodes = downloadedEpisodes
                                     .filter { it.season == lastWatched.season }
                                     .sortedBy { it.episode }
-                                val headerRows = if (!hasFetchedSubtitleOnce) 1 else 0
                                 val index = seasonEpisodes
                                     .indexOfFirst { it.id == lastWatched.id }
                                 if (index >= 0) {
                                     seasonListStates
                                         .getOrPut(lastWatched.season) { LazyListState() }
-                                        .animateScrollToItem(index + headerRows)
+                                        .animateScrollToItem(index)
                                 }
                             } finally {
                                 resumeLoading = false
@@ -625,7 +539,7 @@ fun SeriesDetailPage(
                 .padding(20.dp)
         ) {
             AriaButton(
-                onClick = { showDownloadNewSheet = true },
+                onClick = { onPillClick(seriesTitle, posterPath) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -647,61 +561,6 @@ fun SeriesDetailPage(
                     )
                 }
             }
-        }
-
-        // Secondary bottom sheet (70% Height)
-        if (showDownloadNewSheet) {
-            val appContext = context.applicationContext as android.app.Application
-            val movieBoxViewModel: com.aria.stream.data.remote.moviebox.viewmodel.MovieBoxViewModel =
-                androidx.lifecycle.viewmodel.compose.viewModel(factory = com.aria.stream.ui.viewmodel.ViewModelFactory(appContext))
-
-            val episodeStillPaths = remember(downloads) {
-                downloads.filter { !it.stillPath.isNullOrEmpty() }
-                    .associate { (it.season to it.episode) to it.stillPath!! }
-            }
-
-            val movieBoxSubjectId = remember(downloadedEpisodes) {
-                downloadedEpisodes.firstNotNullOfOrNull { dl ->
-                    Regex("""/(?:dash|stream)/(\d+)""").find(dl.sourceUrl)?.groupValues?.get(1)
-                        ?: if (dl.mediaId.length >= 10 && dl.mediaId.all { it.isDigit() }) dl.mediaId else null
-                }
-            }
-
-            com.aria.stream.ui.components.moviebox.MovieBoxDownloadSheet(
-                movieTitle = seriesTitle,
-                movieYear = null,
-                mediaType = "tv",
-                viewModel = movieBoxViewModel,
-                initialSubjectId = movieBoxSubjectId,
-                onDismissRequest = { showDownloadNewSheet = false },
-                onTryOtherMethod = { showDownloadNewSheet = false },
-                episodeStillPaths = episodeStillPaths,
-                alreadyDownloaded = { season, episode, quality ->
-                    downloads.any {
-                        it.mediaId == seriesId && it.mediaType == "tv" &&
-                            it.season == season && it.episode == episode &&
-                            it.quality == quality && it.status == "completed" &&
-                            com.aria.stream.ui.viewmodel
-                                .completedDownloadFileExists(it)
-                    }
-                },
-                onDownloadClick = { url, quality, s, ep, still, headers, expectedSize ->
-                    viewModel.requestDownload(
-                        mediaId = seriesId,
-                        title = seriesTitle,
-                        posterPath = posterPath,
-                        stillPath = still,
-                        mediaType = "tv",
-                        season = s,
-                        episode = ep,
-                        quality = quality,
-                        customUrl = url,
-                        customHeaders = headers,
-                        expectedSizeBytes = expectedSize
-                    )
-                    showDownloadNewSheet = false
-                }
-            )
         }
 
         val deleteHaptics = rememberAriaHaptics()

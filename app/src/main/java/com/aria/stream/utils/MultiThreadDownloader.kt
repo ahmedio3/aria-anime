@@ -204,7 +204,7 @@ object MultiThreadDownloader {
     /**
      * Expands a SegmentTemplate into a concrete file name.
      *
-     * The app used to assume MovieBox's own naming — `chunk-stream<id>-00001.m4s` —
+     * Segment files may be named like `chunk-stream<id>-00001.m4s` —
      * for every manifest. A title whose MPD names its segments differently got
      * every chunk URL wrong, the server answered 404, and the 404s were read as
      * "the stream ended", so the download was declared finished with only the

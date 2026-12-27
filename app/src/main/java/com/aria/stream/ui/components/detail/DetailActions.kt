@@ -48,7 +48,6 @@ import com.aria.stream.ui.components.AppMenuItem
 import com.aria.stream.ui.components.AriaIcons
 import com.aria.stream.ui.components.AriaSheet
 import com.aria.stream.ui.components.StatusPickerSheet
-import com.aria.stream.ui.components.SubtitleSourceSheet
 import com.aria.stream.ui.components.pressClickable
 import com.aria.stream.ui.components.social.LikersSheet
 import com.aria.stream.ui.screens.AuthSheet
@@ -59,18 +58,17 @@ import kotlinx.coroutines.launch
 
 /**
  * The actions every detail page shares, whatever catalog the work came
- * from: the floating capsule (share, subtitles, my list with the
- * watch-status long press, poster/backdrop in the dots menu), the like
- * button beside the primary action, the subtitle download sheet, the
- * download quality sheet and the episode state badges. TMDB, MovieBox,
- * MAL and extension pages all draw these, so a work feels the same
- * everywhere instead of each page re-implementing its own copy.
+ * from: the floating capsule (share, my list with the watch-status
+ * long press, poster/backdrop in the dots menu), the like button
+ * beside the primary action, the download quality sheet and the
+ * episode state badges. MAL and extension pages both draw these, so a
+ * work feels the same everywhere instead of each page re-implementing
+ * its own copy.
  */
 
 /**
  * The floating action capsule. The caller owns [expanded] so it can lay
- * the dismiss layer under the capsule and over the page, exactly as the
- * TMDB page always has.
+ * the dismiss layer under the capsule and over the page.
  */
 @Composable
 fun DetailActionCapsule(
@@ -82,7 +80,6 @@ fun DetailActionCapsule(
     onSaveWithStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
     onShare: (() -> Unit)? = null,
-    onDownloadSubtitle: (() -> Unit)? = null,
     posterUrl: String? = null,
     backdropUrl: String? = null,
     imageTitle: String = "",
@@ -116,14 +113,6 @@ fun DetailActionCapsule(
                 contentDescription = "مشاركة العرض",
                 tint = MaterialTheme.colorScheme.onBackground,
                 onClick = onShare
-            )
-        }
-        if (onDownloadSubtitle != null) {
-            DetailCapsuleAction(
-                icon = AriaIcons.ClosedCaptions,
-                contentDescription = "تنزيل ترجمة",
-                tint = MaterialTheme.colorScheme.onBackground,
-                onClick = onDownloadSubtitle
             )
         }
         DetailCapsuleAction(
@@ -161,11 +150,10 @@ fun DetailActionCapsule(
 /**
  * The like button with its whole logic: live count from Firestore, the
  * likers sheet on long press, sign-in when signed out, and the local
- * mirror behind "أعجبني". [workId] is the work's parent id — a TMDB id,
- * ext_mal<id>, ext_<hash> or mb_<subject> — stored as the mirror's id so
- * every liked list reopens the work through the one opener, and
- * [posterPath] is stored as given (a full URL stays a full URL; only a
- * TMDB path rides the TMDB prefix, in the image layer).
+ * mirror behind "أعجبني". [workId] is the work's parent id —
+ * ext_mal<id> or ext_<hash> — stored as the mirror's id so every liked
+ * list reopens the work through the one opener, and [posterPath] is
+ * stored as given (a full URL).
  */
 @Composable
 fun DetailLikeAction(
@@ -236,7 +224,7 @@ fun DetailLikeAction(
             try {
                 SocialRepository.setLiked(
                     mediaKey = mediaKey,
-                    tmdbId = workId,
+                    workId = workId,
                     mediaType = mediaType,
                     title = title,
                     posterPath = posterPath,
@@ -245,7 +233,7 @@ fun DetailLikeAction(
                 if (next) {
                     viewModel.recordLike(
                         mediaKey = mediaKey,
-                        tmdbId = workId,
+                        workId = workId,
                         mediaType = mediaType,
                         title = title,
                         posterPath = posterPath
@@ -288,75 +276,6 @@ fun DetailLikeAction(
             onDismiss = { showAuthSheet = false },
             onSignedIn = { showAuthSheet = false }
         )
-    }
-}
-
-/**
- * Subtitle download for one work/episode, the same sheet and save path
- * the TMDB page uses. [workId] is the parent id the saved subtitle is
- * filed under, so episode rows can badge it later.
- */
-@Composable
-fun SubtitleDownloadSheet(
-    workId: String,
-    title: String,
-    posterPath: String,
-    isTv: Boolean,
-    season: Int,
-    episode: Int,
-    viewModel: MovieViewModel,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    AriaSheet(
-        onDismissRequest = onDismiss,
-        dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.background
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(500.dp)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp)
-        ) {
-            SubtitleSourceSheet(
-                tmdbId = workId,
-                isTv = isTv,
-                season = season,
-                episode = episode,
-                titleFallback = title,
-                onNavigateBack = onDismiss,
-                onSubtitleLoaded = { file, language, langCode, source, name,
-                                     matchedEpisode, batchId ->
-                    viewModel.saveSubtitleDownload(
-                        tmdbId = workId,
-                        title = title,
-                        posterPath = posterPath,
-                        language = language,
-                        languageCode = langCode,
-                        source = source,
-                        localFilePath = file.absolutePath,
-                        mediaType = if (isTv) "tv" else "movie",
-                        season = season,
-                        episode = if (matchedEpisode > 0) matchedEpisode
-                        else episode,
-                        fileName = name,
-                        batchId = batchId,
-                        releaseName = name
-                    )
-                    // Keep the sheet open so more subtitles can follow.
-                },
-                onBatchComplete = { _, count, releaseName ->
-                    val msg = if (count > 1) {
-                        "تم تنزيل $count ترجمة ($releaseName)"
-                    } else {
-                        "تم تنزيل الترجمة ($releaseName)"
-                    }
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                }
-            )
-        }
     }
 }
 
@@ -441,26 +360,24 @@ fun DownloadQualitySheet(
 }
 
 /**
- * The small state line under an episode title: downloaded, has a saved
- * subtitle, last watched, and how far into it he got. Drawn only when
- * at least one state is true.
+ * The small state line under an episode title: downloaded, last
+ * watched, and how far into it he got. Drawn only when at least one
+ * state is true.
  */
 @Composable
 fun EpisodeStateBadges(
     isDownloaded: Boolean = false,
-    hasSubtitle: Boolean = false,
     isLastWatched: Boolean = false,
     progressFraction: Float? = null,
     modifier: Modifier = Modifier,
 ) {
-    if (!isDownloaded && !hasSubtitle && !isLastWatched &&
+    if (!isDownloaded && !isLastWatched &&
         (progressFraction == null || progressFraction <= 0f)
     ) return
     Column(modifier = modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (isLastWatched) EpisodeBadge("آخر مشاهدة")
             if (isDownloaded) EpisodeBadge("منزّلة")
-            if (hasSubtitle) EpisodeBadge("لها ترجمة")
         }
         if (progressFraction != null && progressFraction > 0f) {
             Spacer(modifier = Modifier.height(5.dp))

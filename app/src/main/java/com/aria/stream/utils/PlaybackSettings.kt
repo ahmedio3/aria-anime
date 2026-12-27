@@ -27,11 +27,10 @@ object PlaybackSettings {
      * viewer picks a quality for extension streams as a class, not
      * one row per installed extension.
      */
-    val qualitySources: List<String> = listOf("moviebox", "extensions")
+    val qualitySources: List<String> = listOf("extensions")
 
     /** Full source name for a settings row; the short label stays in pills. */
     fun sourceName(source: String): String = when (source) {
-        "moviebox" -> "MovieBox (MB)"
         "extensions" -> "الإضافات"
         else -> source
     }
@@ -69,11 +68,10 @@ object PlaybackSettings {
     // --- Default quality per source ---
 
     /**
-     * The quality the user picked for [source], or null when they never
-     * picked one. Null matters: playback falls back to 480p (the old
-     * automatic pick) while the MovieBox download sheet keeps its own
-     * 1080p starting point, so adding the setting changes nothing until
-     * it is actually used.
+     * The quality the user picked for [source], or null when they
+     * never picked one. Null matters: playback then falls back to
+     * 480p, so adding the setting changes nothing until it is
+     * actually used.
      */
     fun chosenQuality(context: Context, source: String): Int? {
         val stored = prefs(context).getInt(PrefsKeys.defaultQuality(source), 0)
@@ -149,7 +147,7 @@ object PlaybackSettings {
         return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
-    /** Bytes of downloaded videos and subtitles (files/downloads). */
+    /** Bytes of downloaded videos (files/downloads). */
     fun downloadsSize(context: Context): Long =
         directorySize(File(context.filesDir, "downloads"))
 

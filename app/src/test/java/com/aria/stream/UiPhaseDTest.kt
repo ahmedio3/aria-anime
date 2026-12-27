@@ -6,30 +6,17 @@ import com.aria.stream.ui.screens.WatchlistSort
 import com.aria.stream.ui.screens.filterWatchlist
 import com.aria.stream.ui.screens.normalizeWatchlistSearch
 import com.aria.stream.ui.screens.watchlistStatusCounts
-import com.aria.stream.ui.viewmodel.SubtitleProviderMemory
 import com.aria.stream.utils.PlaybackSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * UI phase D (1.4.3) guards: per-title subtitle provider memory, real
- * playback/download settings, and a manageable list. The pure rules are
- * tested here; the screens only draw their results.
+ * UI phase D (1.4.3) guards: real playback/download settings and a
+ * manageable list. The pure rules are tested here; the screens only
+ * draw their results.
  */
 class UiPhaseDTest {
-
-    // --- Subtitle provider memory ---
-
-    @Test
-    fun everyProviderHasItsOwnSheetPage() {
-        val pages = SubtitleProviderMemory.providers.map { SubtitleProviderMemory.pageOf(it) }
-        assertEquals(pages.size, pages.toSet().size)
-        assertEquals(0, SubtitleProviderMemory.pageOf("unknown"))
-        SubtitleProviderMemory.providers.forEach { provider ->
-            assertEquals(provider, SubtitleProviderMemory.providerOfPage(SubtitleProviderMemory.pageOf(provider)))
-        }
-    }
 
     // --- Playback settings ---
 

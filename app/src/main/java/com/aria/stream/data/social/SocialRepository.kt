@@ -32,7 +32,7 @@ data class LikerPage(
 /** One row of the "most liked" list. */
 data class TopLikedShow(
     val mediaKey: String,
-    val tmdbId: String,
+    val workId: String,
     val mediaType: String,
     val title: String,
     val posterPath: String?,
@@ -48,7 +48,7 @@ data class ShowLikeState(
 /** One title in a user's own like mirror, under users/{uid}/likedShows. */
 data class LikedShowDoc(
     val mediaKey: String,
-    val tmdbId: String,
+    val workId: String,
     val mediaType: String,
     val title: String,
     val posterPath: String,
@@ -82,18 +82,18 @@ object SocialRepository {
     private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
     private val uid: String? get() = FirebaseAuth.getInstance().currentUser?.uid
 
-    fun mediaKey(mediaType: String, tmdbId: String): String = "${mediaType}_$tmdbId"
+    fun mediaKey(mediaType: String, workId: String): String = "${mediaType}_$workId"
 
     /**
-     * The like key for any work, from its parent id: TMDB keeps
-     * tv_<id>/movie_<id>, MAL is tv_mal<id>, an extension work
-     * tv_ext_<hash>, MovieBox tv_mb<subject>. One namespace per origin,
-     * so ids from different catalogs never collide.
+     * The like key for any work, from its parent id: MAL is
+     * tv_mal<id>, an extension work tv_ext_<hash>. One namespace per
+     * origin, so ids from different catalogs never collide. The
+     * stored field keeps its legacy name "tmdbId" so likes written
+     * by the original app stay readable.
      */
     fun mediaKeyForWork(mediaType: String, workId: String): String = when {
         workId.startsWith("ext_mal") ->
             "${mediaType}_mal${workId.removePrefix("ext_mal")}"
-        workId.startsWith("mb_") -> "${mediaType}_mb${workId.removePrefix("mb_")}"
         else -> mediaKey(mediaType, workId)
     }
 
@@ -159,7 +159,7 @@ object SocialRepository {
      */
     suspend fun setLiked(
         mediaKey: String,
-        tmdbId: String,
+        workId: String,
         mediaType: String,
         title: String,
         posterPath: String?,
@@ -184,7 +184,7 @@ object SocialRepository {
                     transaction.set(
                         showRef,
                         mapOf(
-                            "tmdbId" to tmdbId,
+                            "tmdbId" to workId,
                             "mediaType" to mediaType,
                             "title" to title,
                             "posterPath" to posterPath,
@@ -204,7 +204,7 @@ object SocialRepository {
                     transaction.set(
                         mirrorRef,
                         mapOf(
-                            "tmdbId" to tmdbId,
+                            "tmdbId" to workId,
                             "mediaType" to mediaType,
                             "title" to title,
                             "posterPath" to posterPath,
@@ -253,10 +253,10 @@ object SocialRepository {
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
                 if (snapshot == null) return@addSnapshotListener
                 val rows = snapshot.documents.mapNotNull { doc ->
-                    val tmdbId = doc.getString("tmdbId") ?: return@mapNotNull null
+                    val workId = doc.getString("tmdbId") ?: return@mapNotNull null
                     LikedShowDoc(
                         mediaKey = doc.id,
-                        tmdbId = tmdbId,
+                        workId = workId,
                         mediaType = doc.getString("mediaType") ?: "movie",
                         title = doc.getString("title") ?: "",
                         posterPath = doc.getString("posterPath") ?: "",
@@ -279,7 +279,7 @@ object SocialRepository {
             batch.set(
                 db.collection(USERS).document(accountUid).collection(LIKED_SHOWS).document(row.mediaKey),
                 mapOf(
-                    "tmdbId" to row.tmdbId,
+                    "tmdbId" to row.workId,
                     "mediaType" to row.mediaType,
                     "title" to row.title,
                     "posterPath" to row.posterPath,
@@ -349,7 +349,7 @@ object SocialRepository {
             val title = doc.getString("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             TopLikedShow(
                 mediaKey = doc.id,
-                tmdbId = doc.getString("tmdbId") ?: return@mapNotNull null,
+                workId = doc.getString("tmdbId") ?: return@mapNotNull null,
                 mediaType = doc.getString("mediaType") ?: "movie",
                 title = title,
                 posterPath = doc.getString("posterPath"),

@@ -1,12 +1,13 @@
 package com.aria.stream.ui.viewmodel
 
+import com.aria.stream.utils.MediaIds
+
 import android.app.Application
 import android.util.Log
 import android.widget.Toast
 import com.aria.stream.data.local.DownloadEntity
 import com.aria.stream.downloads.DownloadService
 import com.aria.stream.data.repository.MovieRepository
-import com.aria.stream.data.remote.moviebox.repository.MovieBoxRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,8 +58,7 @@ internal fun completedDownloadFileExists(row: DownloadEntity): Boolean {
  */
 class DownloadController private constructor(
     private val application: Application,
-    private val repository: MovieRepository,
-    private val movieBoxRepository: MovieBoxRepository
+    private val repository: MovieRepository
 ) {
 
     /** Lives as long as the process, not as long as a ViewModel. */
@@ -220,25 +220,25 @@ class DownloadController private constructor(
         /** Size the source declared for this file, 0 when it declared none. */
         expectedSizeBytes: Long = 0L
     ) {
-        // One work, whatever the source: an episode id ("123-s1-e2") must
-        // never become the parent, or downloads group as a separate
-        // poster-less series next to the MovieBox one.
+        // One work, whatever the source: an episode id ("ext_mal123-s1-e2")
+        // must never become the parent, or downloads group as a separate
+        // poster-less series next to the real one.
         val resolvedSource = source
         // A download with a season and episode is an episode, whatever
         // the caller called it: recording it as a movie hid its episode list.
         val effectiveMediaType = if (season > 0 && episode > 0 &&
             (mediaType == "tv" ||
                 resolvedSource.startsWith("ext:") ||
-                SubtitleHelper.parseTvMediaId(mediaId) != null)
+                MediaIds.parseTvMediaId(mediaId) != null)
         ) "tv" else mediaType
-        val parentId = SubtitleHelper.parseTvMediaId(mediaId)?.parentId
+        val parentId = MediaIds.parseTvMediaId(mediaId)?.parentId
             ?: parentMediaId(mediaId, effectiveMediaType)
         val downloadId = downloadIdFor(parentId, effectiveMediaType, season, episode, resolvedSource)
         scope.launch {
             val existing = repository.getDownload(downloadId)
             // Poster/still inherit from a sibling download of the same work
-            // when the caller had none: merged rows must look like the
-            // MovieBox ones, poster and episode still.
+            // when the caller had none, so merged rows keep their poster
+            // and episode still.
             val siblings = repository.downloads.first()
                 .filter { parentMediaId(it.mediaId, if (it.season > 0 && it.episode > 0) "tv" else it.mediaType) == parentId }
             val effectivePoster = posterPath.ifBlank {
@@ -315,38 +315,7 @@ class DownloadController private constructor(
                     lastEpisode = episode
                 )
             )
-            // Segments are fetched beside the download, never inside it: the queue
-            // is not delayed, and a failure only means this episode has no skip
-            // points offline. A stored episode is skipped inside SkipSegments.
-            if (effectiveMediaType == "tv" || effectiveMediaType == "movie") {
-                prefetchSkipSegments(parentId, effectiveMediaType == "tv", season, episode)
-            }
             processQueue()
-        }
-    }
-
-    /**
-     * Fetches one episode's intro/recap/credits and stores them for offline use.
-     * Fire and forget: it shares the controller scope, never the download path.
-     */
-    private fun prefetchSkipSegments(mediaId: String, isTv: Boolean, season: Int, episode: Int) {
-        val tmdbId = mediaId.toIntOrNull() ?: return
-        if (tmdbId <= 0) return
-        scope.launch {
-            try {
-                com.aria.stream.data.remote.SkipSegments.load(
-                    tmdbId = tmdbId,
-                    isTv = isTv,
-                    season = season,
-                    episode = episode,
-                    durationMs = 0L,
-                    dao = com.aria.stream.data.local.MovieDatabase.getDatabase(application).movieDao
-                )
-            } catch (caught: Throwable) {
-                if (caught is kotlinx.coroutines.CancellationException &&
-                    caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
-                // No skip data is a normal outcome, not an error to surface.
-            }
         }
     }
 
@@ -397,10 +366,6 @@ class DownloadController private constructor(
             val progressFile = File(application.filesDir, "downloads/$downloadId.mp4.progress")
             if (progressFile.exists()) {
                 progressFile.delete()
-            }
-            val vttFile = File(application.filesDir, "downloads/$downloadId.vtt")
-            if (vttFile.exists()) {
-                vttFile.delete()
             }
             repository.removeDownload(downloadId)
             finalizedDownloads.remove(downloadId)
@@ -482,7 +447,7 @@ class DownloadController private constructor(
                 val isDash = rawUrl.contains(".mpd") || rawUrl.contains("/dash/")
                 val isStale = (System.currentTimeMillis() - next.addedAt) > 15 * 60 * 1000L
                 if (isDash && (headers == null || !headers.containsKey("Cookie") || isStale)) {
-                    val refreshed = refreshDownloadHeaders(next.id, forceRefresh = isStale)
+                    val refreshed = refreshDownloadHeaders(next.id)
                     if (refreshed.url.isNotBlank()) {
                         rawUrl = refreshed.url
                         headers = refreshed.headers
@@ -528,93 +493,16 @@ class DownloadController private constructor(
         val failure: String? = null
     )
 
-    private suspend fun refreshDownloadHeaders(downloadId: String, forceRefresh: Boolean = true): Refreshed {
-        return withContext(Dispatchers.IO) {
-            try {
-                val entity = repository.getDownload(downloadId)
-                    ?: return@withContext Refreshed("", null, "التنزيل غير موجود")
-                val rawSource = entity.sourceUrl.substringBefore("|HEADERS|")
-
-                // An extension download's link belongs to the extension,
-                // not MovieBox: asking MovieBox for it found no subject
-                // and marked a healthy row as an error. Its stored link
-                // and headers are used as they are.
-                if (entity.source.startsWith("ext:")) {
-                    val storedHeaders = unpackSourceUrl(entity.sourceUrl).second
-                    return@withContext Refreshed(rawSource, storedHeaders)
-                }
-
-                // Extract MovieBox subjectId from sourceUrl (e.g. /dash/6391474290696802080_... or /stream/...)
-                // or fallback to entity.mediaId if numeric and long enough
-                val subjectIdFromUrl = Regex("""/(?:dash|stream)/(\d+)""").find(rawSource)?.groupValues?.get(1)
-                val subjectId = subjectIdFromUrl
-                    ?: if (entity.mediaId.length >= 10 && entity.mediaId.all { it.isDigit() }) entity.mediaId else null
-
-                if (subjectId == null) {
-                    return@withContext Refreshed("", null, "تعذّر تحديد العمل على MovieBox")
-                }
-
-                val res = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
-                    movieBoxRepository.getDownloadLinks(
-                        subjectId = subjectId,
-                        season = if (entity.mediaType == "tv") entity.season else null,
-                        episode = if (entity.mediaType == "tv") entity.episode else null,
-                        forceRefresh = forceRefresh
-                    )
-                } ?: return@withContext Refreshed("", null, "لم تردّ MovieBox في الوقت المحدد")
-
-                val links = res.getOrNull() ?: return@withContext Refreshed(
-                    "",
-                    null,
-                    com.aria.stream.utils.userMessageFor(
-                        res.exceptionOrNull(),
-                        "تعذر جلب رابط التنزيل"
-                    )
-                )
-                val targetQualityInt = Regex("""(\d+)""").find(entity.quality)?.groupValues?.get(1)?.toIntOrNull() ?: 1080
-
-                val matched = if (entity.mediaType == "tv") {
-                    links.find { it.season == entity.season && it.episode == entity.episode && it.resolution == targetQualityInt }
-                        ?: links.filter { it.season == entity.season && it.episode == entity.episode }.minByOrNull { Math.abs(it.resolution - targetQualityInt) }
-                } else {
-                    links.find { it.resolution == targetQualityInt }
-                        ?: links.minByOrNull { Math.abs(it.resolution - targetQualityInt) }
-                } ?: links.firstOrNull()
-                    ?: return@withContext Refreshed("", null, "لم تُرجع MovieBox روابط لهذا العمل")
-
-                val freshHeaders = matched.headers
-                val freshUrl = if (matched.url.isNotEmpty()) matched.url else rawSource
-
-                if (!freshHeaders.isNullOrEmpty() || (entity.totalBytes <= 0L && matched.size > 0L)) {
-                    val newSourceUrl = if (!freshHeaders.isNullOrEmpty()) {
-                        val headersJson = org.json.JSONObject(freshHeaders as Map<*, *>).toString()
-                        "$freshUrl|HEADERS|$headersJson"
-                    } else {
-                        entity.sourceUrl
-                    }
-                    repository.addDownload(
-                        entity.copy(
-                            sourceUrl = newSourceUrl,
-                            totalBytes = if (entity.totalBytes > 0L) entity.totalBytes else matched.size
-                        )
-                    )
-                }
-
-                Refreshed(freshUrl, freshHeaders)
-            } catch (caught: Exception) {
-                // Cancellation is not a failure: it keeps its own path (1.3.93).
-                if (caught is kotlinx.coroutines.CancellationException &&
-                    caught !is kotlinx.coroutines.TimeoutCancellationException
-                ) {
-                    throw caught
-                }
-                Refreshed(
-                    "",
-                    null,
-                    com.aria.stream.utils.userMessageFor(caught, "تعذر تحديث رابط التنزيل")
-                )
-            }
-        }
+    /**
+     * The stored link and headers, as they are. An extension download's link
+     * belongs to the extension; there is no service to ask for a fresh one,
+     * so a stale link fails in the downloader and the row says so.
+     */
+    private suspend fun refreshDownloadHeaders(downloadId: String): Refreshed {
+        val entity = repository.getDownload(downloadId)
+            ?: return Refreshed("", null, "التنزيل غير موجود")
+        val (url, headers) = unpackSourceUrl(entity.sourceUrl)
+        return Refreshed(url, headers)
     }
 
     private fun unpackSourceUrl(sourceUrl: String): Pair<String, Map<String, String>?> {
@@ -870,7 +758,7 @@ class DownloadController private constructor(
         if (mediaType == "tv") {
             mediaId.replace(Regex("-s\\d+-e\\d+(-afy|-ext)?$"), "")
         } else {
-            SubtitleHelper.canonicalMediaId(mediaId)
+            MediaIds.canonicalMediaId(mediaId)
         }
 
     /**
@@ -899,7 +787,7 @@ class DownloadController private constructor(
      * Merges downloads saved before episode rows carried the parent id:
      * an old episode has the episode id as its mediaId and no poster, so
      * it sat in Downloads as a separate poster-less work. Rewriting
-     * mediaId (and inheriting poster/still from a MovieBox sibling) folds
+     * mediaId (and inheriting poster/still from a sibling row) folds
      * it into the same series; the file itself is untouched. A legacy
      * "animeify" / "-afy" row is never renamed: its id is what ties the
      * row to the file on disk.
@@ -911,8 +799,8 @@ class DownloadController private constructor(
             // A legacy episode saved as a movie (its "-afy" id did not
             // parse as TV) is still an episode: the id, or season+episode
             // on an "animeify" row, says so.
-            val parsed = SubtitleHelper.parseTvMediaId(row.id)
-                ?: SubtitleHelper.parseTvMediaId(row.mediaId)
+            val parsed = MediaIds.parseTvMediaId(row.id)
+                ?: MediaIds.parseTvMediaId(row.mediaId)
             return if (row.mediaType == "tv" || parsed != null ||
                 (row.source == "animeify" && row.season > 0 && row.episode > 0)
             ) "tv" else row.mediaType
@@ -921,8 +809,8 @@ class DownloadController private constructor(
         val takenIds = all.map { it.id }.toMutableSet()
         for (row in all) {
             val mediaType = effectiveType(row)
-            val parsed = SubtitleHelper.parseTvMediaId(row.id)
-                ?: SubtitleHelper.parseTvMediaId(row.mediaId)
+            val parsed = MediaIds.parseTvMediaId(row.id)
+                ?: MediaIds.parseTvMediaId(row.mediaId)
             val season = if (row.season > 0) row.season else parsed?.season ?: 0
             val episode = if (row.episode > 0) row.episode else parsed?.episode ?: 0
             val parentId = parsed?.parentId ?: parentMediaId(row.mediaId, mediaType)
@@ -1083,10 +971,9 @@ class DownloadController private constructor(
         /** One controller per process, shared by every screen. */
         fun shared(
             application: Application,
-            repository: MovieRepository,
-            movieBoxRepository: MovieBoxRepository
+            repository: MovieRepository
         ): DownloadController = instance ?: synchronized(this) {
-            instance ?: DownloadController(application, repository, movieBoxRepository).also { instance = it }
+            instance ?: DownloadController(application, repository).also { instance = it }
         }
 
         fun current(): DownloadController? = instance

@@ -41,7 +41,7 @@ object MalClient {
 
     private const val MAL_BASE = "https://api.myanimelist.net/v2"
     // Public client id for read-only catalog requests, registered
-    // for ARIA; same exposure class as the TMDB key in the app.
+    // for ARIA; read-only catalog access only.
     private const val MAL_CLIENT_ID = "6ec0f34b1b729d224a525be0cfcbb5af"
     private const val MAL_FIELDS =
         "id,title,main_picture,alternative_titles,start_date,synopsis," +
@@ -64,7 +64,7 @@ object MalClient {
 
     // One bounded call: a catalog search must answer or fail in
     // seconds, never sit on skeletons through a 20 s read timeout
-    // twice. Derived from the shared client, like the TMDB client.
+    // twice. Derived from the shared client.
     private val client = HttpClients.base.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -109,36 +109,64 @@ object MalClient {
     }
 
     /**
-     * MAL's own ranking for the home rail (official API
+     * MAL's own rankings for the home rails (official API
      * /anime/ranking). Rows carry everything the detail page
      * needs, like search rows, and seed its cache the same way.
+     * [type] is the official ranking_type: "all" (top rated),
+     * "airing" (currently airing) or "bypopularity".
      */
-    // Home ranking cache: the rail used to refetch this on every
-    // Home entry, flashing its skeleton and costing a network round
-    // trip each time. Ten minutes is fresh enough for a ranking.
-    @Volatile private var rankingCache: List<MalAnime>? = null
-    @Volatile private var rankingCacheAt: Long = 0L
+    // Home ranking cache, one entry per ranking type: the rails
+    // used to refetch on every Home entry, flashing skeletons and
+    // costing a network round trip each time. Ten minutes is
+    // fresh enough for a ranking.
+    private class RankingEntry(
+        val items: List<MalAnime>,
+        val at: Long,
+    )
+
+    private val rankingCache = HashMap<String, RankingEntry>()
     private val rankingMutex = Mutex()
     private const val RANKING_TTL_MS = 10 * 60 * 1000L
 
-    /** The cached ranking, if any, for instant first composition. */
-    fun cachedRanking(): List<MalAnime>? = rankingCache
+    private fun safeRankingType(type: String): String =
+        when (type.trim().lowercase()) {
+            "all", "airing", "bypopularity" -> type.trim().lowercase()
+            else -> "all"
+        }
 
-    fun rankingFresh(): Boolean =
-        rankingCache != null &&
-            System.currentTimeMillis() - rankingCacheAt < RANKING_TTL_MS
+    /** The cached ranking of [type], if any, for instant first composition. */
+    fun cachedRanking(type: String = "all"): List<MalAnime>? =
+        synchronized(rankingCache) { rankingCache[safeRankingType(type)]?.items }
 
-    suspend fun ranking(limit: Int = 20): Result<List<MalAnime>> {
-        if (rankingFresh()) return Result.success(rankingCache.orEmpty())
+    fun rankingFresh(type: String = "all"): Boolean {
+        val entry = synchronized(rankingCache) {
+            rankingCache[safeRankingType(type)]
+        } ?: return false
+        return System.currentTimeMillis() - entry.at < RANKING_TTL_MS
+    }
+
+    suspend fun ranking(
+        type: String = "all",
+        limit: Int = 20,
+    ): Result<List<MalAnime>> {
+        val safeType = safeRankingType(type)
+        if (rankingFresh(safeType)) {
+            return Result.success(cachedRanking(safeType).orEmpty())
+        }
         return rankingMutex.withLock {
-            if (rankingFresh()) return@withLock Result.success(rankingCache.orEmpty())
-            fetchRanking(limit)
+            if (rankingFresh(safeType)) {
+                return@withLock Result.success(cachedRanking(safeType).orEmpty())
+            }
+            fetchRanking(safeType, limit)
         }
     }
 
-    private suspend fun fetchRanking(limit: Int): Result<List<MalAnime>> {
+    private suspend fun fetchRanking(
+        type: String,
+        limit: Int,
+    ): Result<List<MalAnime>> {
         val result = getJson(
-            "$MAL_BASE/anime/ranking?ranking_type=all" +
+            "$MAL_BASE/anime/ranking?ranking_type=$type" +
                 "&limit=$limit&fields=$MAL_FIELDS",
             official = true,
         ).mapCatching { root ->
@@ -150,8 +178,11 @@ object MalClient {
             // minutes (rail vanishes, no retry) nor overwrite a
             // previous good ranking.
             if (items.isNotEmpty()) {
-                rankingCache = items
-                rankingCacheAt = System.currentTimeMillis()
+                synchronized(rankingCache) {
+                    rankingCache[type] = RankingEntry(
+                        items, System.currentTimeMillis()
+                    )
+                }
             }
             synchronized(detailCache) {
                 items.forEach { detailCache[it.malId] = it }

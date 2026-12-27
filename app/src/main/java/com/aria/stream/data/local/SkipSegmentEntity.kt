@@ -4,12 +4,13 @@ import androidx.room.Entity
 
 /**
  * The opening, recap and credits of one episode, kept on the device so a
- * downloaded episode can be skipped with no network at all. A film stores
- * season 0 / episode 0.
+ * downloaded episode can be skipped with no network at all. A MAL film stores
+ * season 0 / episode 0. [workId] is the MAL id (negative for
+ * a Kitsu-only work).
  */
-@Entity(tableName = "skip_segments", primaryKeys = ["tmdbId", "season", "episode"])
+@Entity(tableName = "skip_segments", primaryKeys = ["workId", "season", "episode"])
 data class SkipSegmentEntity(
-    val tmdbId: Int,
+    val workId: Int,
     val season: Int,
     val episode: Int,
     val introStart: Long?,

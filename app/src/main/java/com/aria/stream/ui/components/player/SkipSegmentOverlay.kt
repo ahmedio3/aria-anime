@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.aria.stream.data.remote.IntroDbResponse
-import com.aria.stream.data.remote.IntroDbSegment
+import com.aria.stream.data.remote.SkipRange
+import com.aria.stream.data.remote.SkipTimes
 import com.aria.stream.ui.viewmodel.MovieViewModel
 import com.aria.stream.ui.theme.IBMPlexSansArabicFontFamily
 
@@ -50,19 +50,17 @@ private data class ActiveSkip(
 /**
  * The "skip intro / skip recap / skip credits" pill.
  *
- * It draws nothing at all unless a segment (AniSkip for a MAL work,
- * TheIntroDB otherwise) covers the current
+ * It draws nothing at all unless an AniSkip segment covers the current
  * position, so a slow lookup, a missing episode or a dead network leave the
  * player exactly as it was. The lookup never blocks playback: it runs beside it
  * with its own budget inside [SkipSegments].
  */
 @Composable
 fun SkipSegmentOverlay(
-    tmdbId: Int,
     isTv: Boolean,
     season: Int,
     episode: Int,
-    /** MAL id for AniSkip, when the work has one; 0 asks TheIntroDB only. */
+    /** MAL id for AniSkip, when the work has one; 0 means no lookup. */
     malId: Int = 0,
     positionState: State<Long>,
     durationState: State<Long>,
@@ -74,28 +72,24 @@ fun SkipSegmentOverlay(
     endPadding: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
-    var markers by remember(tmdbId, malId, isTv, season, episode) {
-        mutableStateOf<IntroDbResponse?>(null)
+    var markers by remember(malId, isTv, season, episode) {
+        mutableStateOf<SkipTimes?>(null)
     }
     // The duration is read once for the lookup; the position is read here, in
     // this small overlay, so the ticker recomposes nothing beyond it.
     val durationMs = durationState.value
-    // AniSkip refuses a request without the episode length, so a MAL work
+    // AniSkip refuses a request without the episode length, so the lookup
     // waits until the player knows its duration before asking; the key
-    // flipping to true is what starts that one lookup. A TMDB-only work
-    // asks at once, as before.
+    // flipping to true is what starts that one lookup.
     val durationKnown = durationMs > 1_000L
-    LaunchedEffect(
-        tmdbId, malId, isTv, season, episode,
-        if (malId > 0 && isTv) durationKnown else true
-    ) {
-        if (malId > 0 && isTv && !durationKnown) return@LaunchedEffect
+    LaunchedEffect(malId, isTv, season, episode, durationKnown) {
+        if (!isTv || malId <= 0 || !durationKnown) return@LaunchedEffect
         markers = viewModel.skipSegmentsFor(
-            tmdbId, isTv, season, episode, durationMs, malId
+            isTv, season, episode, durationMs, malId
         )
     }
 
-    var autoSkippedSegments by remember(tmdbId, malId, isTv, season, episode) {
+    var autoSkippedSegments by remember(malId, isTv, season, episode) {
         mutableStateOf<Set<String>>(emptySet())
     }
     val positionMs = positionState.value
@@ -160,13 +154,13 @@ fun SkipSegmentOverlay(
 private const val TAIL_GUARD_MS = 1_500L
 
 private fun activeSkip(
-    markers: IntroDbResponse?,
+    markers: SkipTimes?,
     positionMs: Long,
     durationMs: Long
 ): ActiveSkip? {
     if (markers == null || positionMs <= 0L) return null
     fun inside(
-        segments: List<IntroDbSegment>?
+        segments: List<SkipRange>?
     ): Pair<Long, Long>? = segments?.firstNotNullOfOrNull { segment ->
         val start = segment.startMs ?: 0L
         val end = segment.endMs ?: durationMs

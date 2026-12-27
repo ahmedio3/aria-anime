@@ -6,6 +6,7 @@ import com.aria.stream.extensions.ExtensionProviderInfo
 import com.aria.stream.mal.MalMatching
 import com.aria.stream.utils.PlaybackSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,12 +29,9 @@ class PlayerCompletionTest {
             "extensions",
             PlaybackSettings.qualitySourceKey("ext:Witanime")
         )
-        assertEquals(
-            "moviebox",
-            PlaybackSettings.qualitySourceKey("moviebox")
-        )
         assertTrue("extensions" in PlaybackSettings.qualitySources)
-        assertTrue("moviebox" in PlaybackSettings.qualitySources)
+        // The deleted film/series source has no quality row any more.
+        assertFalse("moviebox" in PlaybackSettings.qualitySources)
         assertEquals("الإضافات", PlaybackSettings.sourceName("extensions"))
     }
 
@@ -61,7 +59,7 @@ class PlayerCompletionTest {
         val offered = MalMatching.animeProviders(providers)
             .map { it.providerName }
         // Declared-anime first, series-capable kept, film/live-only
-        // never offered; MovieBox is not an extension at all.
+        // never offered.
         assertEquals(
             listOf("Anime3rb", "AnimeWitcher", "Akwam"),
             offered

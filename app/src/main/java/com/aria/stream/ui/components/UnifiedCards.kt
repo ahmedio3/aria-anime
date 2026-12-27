@@ -420,7 +420,7 @@ fun EpisodeThumb(
 
 /**
  * The unified episode-row shell: same press feel, click and long-click for
- * detail, MovieBox, downloads and subtitle rows. Each section only supplies
+ * detail and downloads rows. Each section only supplies
  * its thumbnail, texts and trailing actions.
  */
 @OptIn(ExperimentalFoundationApi::class)

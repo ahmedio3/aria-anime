@@ -9,6 +9,7 @@ import com.aria.stream.data.local.RecentViewedEntity
 import com.aria.stream.data.local.RecentViewedItem
 import com.aria.stream.utils.CrashReporter
 import com.aria.stream.utils.JsonPrefsBackup
+import com.aria.stream.utils.WorkRouting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,17 +21,18 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Recent search queries and recently viewed shows.
  *
- * Phase D: Room is the store once the migration flag is set; until then the
- * SharedPreferences JSON is. Either way every change dual-writes the JSON
- * mirror this release, so a rollback loses nothing and the JSON keys are
- * only deleted after two stable releases. The initial value always comes
- * from the JSON synchronously, so the first frame is never empty waiting on
- * the database; [syncWithRoom] then migrates or loads behind the flag.
+ * Room is the store once the migration flag is set; until then
+ * the SharedPreferences JSON is. Either way every change
+ * dual-writes the JSON mirror. The initial value always comes
+ * from the JSON synchronously, so the first frame is never
+ * empty waiting on the database; [syncWithRoom] then migrates
+ * or loads behind the flag. Only MAL/extension works are kept:
+ * anything else could not be opened from the list.
  */
 /** One recent search: the query and the entry it was searched in. */
 data class RecentSearch(
     val query: String,
-    /** "mal" | "tmdb" | "moviebox" | "ext:<provider>"; "" if unknown. */
+    /** "mal" | "ext:<provider>"; "" if unknown. */
     val mode: String = "",
 )
 
@@ -41,6 +43,10 @@ class RecentHistoryStore(
 ) {
 
     private val roomMutex = Mutex()
+
+    /** A search mode this app still has; a retired mode reads as unknown. */
+    private fun supportedMode(mode: String): String =
+        if (mode == "mal" || mode.startsWith("ext:")) mode else ""
 
     /** Set by any change; a late Room load must not overwrite newer state. */
     @Volatile
@@ -72,7 +78,7 @@ class RecentHistoryStore(
             for (i in 0 until arr.length()) {
                 val q = arr.getString(i).trim()
                 if (q.isNotEmpty() && list.none { it.query == q }) {
-                    list.add(RecentSearch(q, modes[q].orEmpty()))
+                    list.add(RecentSearch(q, supportedMode(modes[q].orEmpty())))
                 }
             }
             list
@@ -89,7 +95,7 @@ class RecentHistoryStore(
         if (q.isEmpty()) return
         val current = _recentSearches.value.toMutableList()
         current.removeAll { it.query == q }
-        current.add(0, RecentSearch(q, mode.trim()))
+        current.add(0, RecentSearch(q, supportedMode(mode.trim())))
         val limited = current.take(12)
         _recentSearches.value = limited
         persistRecentSearches(limited)
@@ -148,12 +154,11 @@ class RecentHistoryStore(
                         mediaType = obj.optString("mediaType", "movie"),
                         year = obj.optString("year", ""),
                         rating = obj.optDouble("rating", 0.0),
-                        isMovieBox = obj.optBoolean("isMovieBox", false),
                         viewedAt = obj.optLong("viewedAt", 0L)
                     )
                 )
             }
-            list
+            list.filter { WorkRouting.isSupportedWorkId(it.id) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
@@ -164,6 +169,7 @@ class RecentHistoryStore(
 
     fun recordRecentView(item: RecentViewedItem) {
         if (item.id.isEmpty() || item.title.isEmpty()) return
+        if (!WorkRouting.isSupportedWorkId(item.id)) return
         val current = _recentViewedShows.value.toMutableList()
         current.removeAll { it.id == item.id }
         current.add(0, item)
@@ -179,7 +185,6 @@ class RecentHistoryStore(
                 obj.put("mediaType", it.mediaType)
                 obj.put("year", it.year)
                 obj.put("rating", it.rating)
-                obj.put("isMovieBox", it.isMovieBox)
                 obj.put("viewedAt", it.viewedAt)
                 arr.put(obj)
             }
@@ -214,7 +219,6 @@ class RecentHistoryStore(
                 mediaType = item.mediaType,
                 year = item.year,
                 rating = item.rating,
-                isMovieBox = item.isMovieBox,
                 viewedAt = item.viewedAt,
                 position = index
             )
@@ -264,7 +268,7 @@ class RecentHistoryStore(
         return roomMutex.withLock {
             if (sharedPrefs.getBoolean(PrefsKeys.ROOM_MIGRATED_RECENT, false)) {
                 val searches = d.allRecentSearches().map {
-                    RecentSearch(it.query, it.mode)
+                    RecentSearch(it.query, supportedMode(it.mode))
                 }
                 val viewed = d.allRecentViewed().map {
                     RecentViewedItem(
@@ -274,10 +278,9 @@ class RecentHistoryStore(
                         mediaType = it.mediaType,
                         year = it.year,
                         rating = it.rating,
-                        isMovieBox = it.isMovieBox,
                         viewedAt = it.viewedAt
                     )
-                }
+                }.filter { WorkRouting.isSupportedWorkId(it.id) }
                 if (!mutatedBeforeRoomLoad) {
                     // An empty table beside a non-empty mirror means a write
                     // was lost; the mirror wins and Room is rewritten.

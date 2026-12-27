@@ -41,7 +41,7 @@ import com.aria.stream.ui.components.pressCombinedClickable
 import com.aria.stream.ui.components.PressTier
 
 /**
- * The like control that sits beside the main action button on a TMDB title.
+ * The like control that sits beside the main action button on a title.
  *
  * Tap likes or unlikes, a long press lists the accounts that liked the title.
  * The width follows the content (a heart and a short number), with a 44dp

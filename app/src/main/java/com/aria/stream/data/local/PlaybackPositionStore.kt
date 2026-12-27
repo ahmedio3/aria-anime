@@ -17,18 +17,14 @@ import kotlinx.coroutines.sync.withLock
 /**
  * The one source of truth for where playback stopped, per media id.
  *
- * Before phase D the position lived in two places: the continue-watching
- * shelf carried one for its twelve entries, and `pos_`/`dur_` keys in
- * player_prefs carried one for everything the player opened — and the
- * download rows read the second copy while the shelf read the first, so the
- * two could disagree. Everything now reads and writes here, backed by the
- * `playback_positions` Room table.
+ * The continue-watching shelf, the player and the download rows
+ * all read and write here, backed by the `playback_positions`
+ * Room table, so they can never disagree about a resume point.
  *
- * Reads are synchronous (the player seeks on open, rows draw a bar while
- * composing), so an in-memory cache fronts the table. This release also
- * dual-writes the legacy `pos_`/`dur_` keys and dual-reads them behind the
- * migration flag: rolling back to the previous build loses nothing, and the
- * legacy keys are deleted only after two stable releases.
+ * Reads are synchronous (the player seeks on open, rows draw a
+ * bar while composing), so an in-memory cache fronts the table.
+ * The `pos_`/`dur_` keys in player_prefs are dual-written as a
+ * mirror and dual-read behind the migration flag.
  */
 object PlaybackPositionStore {
 
@@ -86,7 +82,7 @@ object PlaybackPositionStore {
     // episode streamed are one place to resume from. Rows saved
     // under the suffixed id by older builds are still read.
     private fun canonical(mediaId: String): String =
-        com.aria.stream.ui.viewmodel.SubtitleHelper.canonicalMediaId(mediaId)
+        com.aria.stream.utils.MediaIds.canonicalMediaId(mediaId)
 
     /** Saved position for [mediaId], or 0 when there is none. */
     fun position(mediaId: String): Long {
