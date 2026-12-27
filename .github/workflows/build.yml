@@ -1,0 +1,235 @@
+name: Build APK
+on:
+  push:
+    branches: [ "main", "master", "aria-rename", "feature/cloudstream-extensions", "audit/**" ]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Build and publish a release instead of a debug build"
+        type: boolean
+        default: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      # Robolectric downloads its android-all jar on first use; keeping it
+      # between runs is what makes the unit-test step take about a minute.
+      - name: Cache the Robolectric jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.3.1"
+
+      # Everyday commits build debug (fast) and go out as a prerelease, so the
+      # site's "latest version" line keeps pointing at the last real release.
+      # A commit whose SUBJECT contains [release] builds and publishes a release;
+      # the tag is ignored in the body so a mention in the notes cannot trigger it.
+      - name: Decide the build type
+        id: kind
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          MANUAL_RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          subject=$(printf '%s\n' "$COMMIT_MSG" | head -n 1)
+          if [[ "$subject" == *"[release]"* || "$MANUAL_RELEASE" == "true" ]]; then
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "Building a release (signed, minified)."
+          else
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "Building debug (fast)."
+          fi
+
+      # Logic tests and lint guard every build, release included. A red
+      # step here stops the APK from being built or published at all.
+      - name: Unit tests and lint
+        env:
+          ARIA_BETA_SEQ: ${{ github.run_number }}
+          ARIA_BETA_BRANCH: ${{ github.ref_name }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          set +e
+          gradle testDebugUnitTest lintDebug
+          code=$?
+          if [ -f app/build/reports/lint-results-debug.txt ]; then
+            echo "::group::Lint report"
+            cat app/build/reports/lint-results-debug.txt
+            echo "::endgroup::"
+          fi
+          exit $code
+
+      - name: Build debug APK
+        if: steps.kind.outputs.is_release != 'true'
+        env:
+          ARIA_BETA_SEQ: ${{ github.run_number }}
+          ARIA_BETA_BRANCH: ${{ github.ref_name }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: gradle assembleDebug
+
+      - name: Build release APK
+        if: steps.kind.outputs.is_release == 'true'
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: gradle assembleRelease
+
+      - name: Collect the APK under the published name
+        id: collect
+        if: success()
+        run: |
+          set -euo pipefail
+          # A release build ships as aria.apk, a debug build as aria-debug.apk,
+          # so the file name always says which kind it is. The tag stays per-build.
+          if [[ "${{ steps.kind.outputs.is_release }}" == "true" ]]; then
+            apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+            asset="aria.apk"
+          else
+            apk=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+            asset="aria-debug.apk"
+          fi
+          echo "built: $apk"
+          mkdir -p dist
+          cp "$apk" "dist/$asset"
+          ls -l "dist/$asset"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      # The R8 mapping is what turns an obfuscated stack from the published APK
+      # back into real class, method and line information. Crashlytics receives
+      # its own copy during the build; this one stays with the run and the
+      # release so the app's own crash endpoint can be retraced too.
+      - name: Keep the R8 mapping
+        id: mapping
+        if: success() && steps.kind.outputs.is_release == 'true'
+        run: |
+          set -euo pipefail
+          mapping=$(find app/build/outputs/mapping -name 'mapping.txt' | head -1)
+          echo "mapping: ${mapping:-none}"
+          test -s "$mapping"
+          cp "$mapping" dist/mapping.txt
+          ls -l dist/mapping.txt
+          echo "kept=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the R8 mapping as Artifact
+        if: success() && steps.mapping.outputs.kept == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapping
+          path: dist/mapping.txt
+
+      - name: Upload APK as Artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: dist/${{ steps.collect.outputs.asset }}
+
+      # The release sheet on the website reads this body, so it is written for
+      # all users in simple, formal Modern Standard Arabic: what changed, with
+      # no dialect and no personal message. It is built from the commit that
+      # triggered the run: bullet lines in the commit body become the change
+      # list, or the subject's clauses if the body has no bullets.
+      - name: Write the release body
+        id: notes
+        if: success() && steps.kind.outputs.is_release == 'true'
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^ *val baseVersionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          VERSION="$version" python3 - <<'PY'
+          import os, re, subprocess
+          msg = os.environ.get('COMMIT_MSG') or subprocess.run(
+              ['git', 'log', '-1', '--pretty=%B'], capture_output=True, text=True).stdout
+          lines = [l.strip() for l in msg.splitlines()]
+          subject = (lines[0] if lines else '').replace('[release]', '').strip()
+          version = os.environ.get('VERSION', '')
+          if version and subject.startswith(version):
+              subject = subject[len(version):].lstrip(' :')
+          bullets = [l[2:].strip() for l in lines[1:] if l.startswith('- ') and l[2:].strip()]
+          if not bullets:
+              bullets = [p.strip(' .') for p in re.split('\u060c', subject) if p.strip(' .')][:3]
+          if not bullets:
+              bullets = [subject.strip()]
+          out = ['**\u0645\u0627 \u0627\u0644\u062c\u062f\u064a\u062f \u0641\u064a \u0627\u0644\u0625\u0635\u062f\u0627\u0631 %s**' % version, '']
+          out += ['- ' + b for b in bullets]
+          out += ['']
+          open('release-body.md', 'w', encoding='utf-8').write('\n'.join(out))
+          print('\n'.join(out))
+          PY
+
+      - name: Publish the build
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          short_sha="${COMMIT_SHA:0:7}"
+          subject=$(printf '%s\n' "$COMMIT_MSG" | head -n 1)
+          # A manual run has no commit message in the event; read it from the head.
+          if [[ -z "$subject" ]]; then
+            subject=$(git log -1 --pretty=%s)
+          fi
+          # The published release carries the app version, not the run id, so the
+          # tag says what a person is installing: v1.0.0 for versionName "1.0.0".
+          version=$(sed -n 's/^ *val baseVersionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          # A release built from a side branch is published as a prerelease, so
+          # the branch can be tested on the release variant without moving the
+          # "latest" pointer away from the main release.
+          if [[ "${{ steps.kind.outputs.is_release }}" == "true" && "${GITHUB_REF_NAME}" == "main" ]]; then
+            tag="v${version:-unversioned}"
+            # 1.0.x is experimental: it ships as a prerelease, so the site and
+            # /releases/latest keep pointing at the last official release. From
+            # 1.1.0 on, a main release becomes the latest one again.
+            latest_flag="--latest"
+            if [[ "$version" == 1.0 || "$version" == 1.0.* ]]; then
+              latest_flag="--prerelease"
+              echo "$tag is experimental, publishing it as a prerelease."
+            fi
+            if gh release view "$tag" >/dev/null 2>&1; then
+              # The same version built again: replace its APK instead of failing.
+              echo "release $tag already exists, replacing its assets"
+              gh release edit "$tag" --title "ARIA $tag" --notes-file release-body.md $latest_flag
+            else
+              gh release create "$tag" --title "ARIA $tag" --notes-file release-body.md $latest_flag
+            fi
+          elif [[ "${{ steps.kind.outputs.is_release }}" == "true" ]]; then
+            tag="build-${{ github.run_id }}"
+            notes=$(printf 'Release build from `%s` (branch build, not the latest release).\n\n`%s` %s\n' "${GITHUB_REF_NAME}" "$short_sha" "$subject")
+            gh release create "$tag" --title "$tag" --notes "$notes" --prerelease
+          else
+            tag="build-${{ github.run_id }}"
+            # Prerelease: /releases/latest keeps pointing at the last release.
+            notes=$(printf 'Beta build %s-beta.%s from branch `%s` (not a release).\n\n`%s` %s\n' "$version" "${{ github.run_number }}" "${GITHUB_REF_NAME}" "$short_sha" "$subject")
+            gh release create "$tag" --title "$tag" --notes "$notes" --prerelease
+          fi
+          gh release upload "$tag" "dist/${{ steps.collect.outputs.asset }}" --clobber
+          # The mapping rides with the APK so any crash from this build can be
+          # read back to the exact class, method and line.
+          if [[ -f dist/mapping.txt ]]; then
+            gh release upload "$tag" dist/mapping.txt --clobber
+          fi
