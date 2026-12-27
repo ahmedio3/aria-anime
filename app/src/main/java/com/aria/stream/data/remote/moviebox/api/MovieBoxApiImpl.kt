@@ -1,5 +1,7 @@
 package com.aria.stream.data.remote.moviebox.api
 
+import com.aria.stream.data.model.Subtitle
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.remote.moviebox.models.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

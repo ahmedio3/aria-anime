@@ -1,32 +1,32 @@
 package com.aria.stream.utils
 
 /**
- * One place for every share link the app produces.
+ * One place for every share link this anime-only app produces.
  *
- * HOST is the share landing page. When the real domain is ready, change it here
- * only: the web page, the deep-link filter in MainActivity and the share text all
- * read from this object.
+ * The links are deliberately distinct from the original ARIA app's:
+ * scheme `aria-anime` (not `aria`) and https paths under `/anime/`
+ * (not `/show/`), so an anime share link opens this app and the
+ * original app's links keep opening the original app.
  */
 object ShareLinks {
     /** Share landing site (host only, no scheme). */
     const val HOST: String = "wacher-app.vercel.app"
 
-    /** Custom scheme that opens the same paths inside the app. */
-    const val SCHEME: String = "aria"
+    /** Custom scheme that opens the same paths inside this app. */
+    const val SCHEME: String = "aria-anime"
 
-    const val PACKAGE_NAME: String = "com.aria.stream"
+    const val PACKAGE_NAME: String = "com.aria.stream.anime"
 
-    /** https://<host>/show/<movie|tv>/<id> */
+    /** https://<host>/anime/show/mal/<malId> — only MAL works are shareable. */
     fun webUrl(mediaType: String, id: String): String =
-        if (mediaType == "mal") malWebUrl(id.toIntOrNull() ?: 0)
-        else "https://$HOST/show/$mediaType/${id.removePrefix("mb_")}"
+        if (mediaType == "mal") malWebUrl(id.toIntOrNull() ?: 0) else ""
 
-    /** https://<host>/show/mal/<malId> — only a positive MAL id is shareable. */
-    fun malWebUrl(malId: Int): String = "https://$HOST/show/mal/$malId"
+    /** https://<host>/anime/show/mal/<malId> — only a positive MAL id is shareable. */
+    fun malWebUrl(malId: Int): String = "https://$HOST/anime/show/mal/$malId"
 
     /**
-     * aria://ext?provider=<provider>&url=<detail url> — an extension work
-     * has no landing page, so the link names the provider and its own
+     * aria-anime://ext?provider=<provider>&url=<detail url> — an extension
+     * work has no landing page, so the link names the provider and its own
      * detail url; the app opens the same page the sender was on.
      */
     fun extensionUrl(providerName: String, detailUrl: String, title: String = ""): String {
@@ -37,13 +37,13 @@ object ShareLinks {
 
     /**
      * The one deep-link parser, pure so tests can hold it: a share link
-     * (https landing page or aria scheme) to the navigation route it
-     * opens, or null when it names nothing the app can open.
+     * (https landing page or aria-anime scheme) to the navigation route it
+     * opens, or null when it names nothing this app can open.
      *
-     * - show/movie|tv/<digits>: short is TMDB, 19-digit is MovieBox.
-     * - show/mal/<positive int>: the MAL detail page. Zero, negative,
+     * - anime/show/mal/<positive int>: the MAL detail page. Zero, negative,
      *   non-numeric and overflowing ids open nothing.
      * - ext?provider=&url=: an extension detail page, http(s) urls only.
+     * The original app's links (aria://, /show/...) open nothing here.
      */
     fun parseDeepLink(
         scheme: String?,
@@ -62,8 +62,10 @@ object ShareLinks {
         }
         val segments: List<String> = when {
             scheme == "https" && (host == HOST || host == "www.$HOST") -> {
-                if (pathSegments.getOrNull(0) != "show") return null
-                listOf(pathSegments.getOrNull(1) ?: "", pathSegments.getOrNull(2) ?: "")
+                if (pathSegments.getOrNull(0) != "anime" ||
+                    pathSegments.getOrNull(1) != "show"
+                ) return null
+                listOf(pathSegments.getOrNull(2) ?: "", pathSegments.getOrNull(3) ?: "")
             }
             scheme == SCHEME && host == "show" ->
                 listOf(pathSegments.getOrNull(0) ?: "", pathSegments.getOrNull(1) ?: "")
@@ -71,23 +73,18 @@ object ShareLinks {
         }
         val mediaType = segments[0]
         val id = segments[1]
-        if (mediaType == "mal") {
-            val malId = id.toIntOrNull()?.takeIf { it > 0 } ?: return null
-            return "mal_details/$malId"
-        }
-        if (mediaType != "movie" && mediaType != "tv") return null
-        if (id.isEmpty() || id.length > 19 || !id.all { it.isDigit() }) return null
-        // Short numbers are TMDB titles; 19-digit ones are MovieBox subjects.
-        return if (isMovieBoxId(id)) "mb_details/$id/$mediaType" else "detail/$id/$mediaType"
+        if (mediaType != "mal") return null
+        val malId = id.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return "mal_details/$malId"
     }
 
-    /** intent://show/<movie|tv>/<id>#Intent;scheme=aria;package=...;end */
+    /** intent://show/mal/<id>#Intent;scheme=aria-anime;package=...;end */
     fun intentUrl(mediaType: String, id: String): String =
         "intent://show/$mediaType/$id#Intent;scheme=$SCHEME;package=$PACKAGE_NAME;end"
 
     /**
-     * TMDB ids are short numbers; MovieBox subject ids are 19 digits.
-     * The player already uses the same rule.
+     * Legacy id-shape check kept while the old work-identity code is
+     * removed: MovieBox subject ids were 19 digits, TMDB ids short.
      */
     fun isMovieBoxId(id: String): Boolean = id.length >= 10
 }

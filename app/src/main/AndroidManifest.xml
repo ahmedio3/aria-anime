@@ -40,14 +40,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="aria" android:host="show" />
-                <data android:scheme="aria" android:host="ext" />
+                <data android:scheme="aria-anime" android:host="show" />
+                <data android:scheme="aria-anime" android:host="ext" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="wacher-app.vercel.app" android:pathPrefix="/show/" />
+                <data android:scheme="https" android:host="wacher-app.vercel.app" android:pathPrefix="/anime/" />
             </intent-filter>
         </activity>
 
@@ -59,7 +59,7 @@
 
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.subtitlefiles"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

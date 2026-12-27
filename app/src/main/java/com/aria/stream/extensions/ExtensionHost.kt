@@ -2,7 +2,7 @@ package com.aria.stream.extensions
 
 import android.app.Activity
 import android.content.Context
-import com.aria.stream.data.remote.moviebox.models.VideoFile
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.utils.AriaPrefs
 import com.aria.stream.utils.PrefsKeys
 import kotlinx.coroutines.CancellationException

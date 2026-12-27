@@ -1,6 +1,8 @@
 package com.aria.stream.data.remote.moviebox.repository
 
 import com.aria.stream.data.remote.moviebox.api.MovieBoxApi
+import com.aria.stream.data.model.Subtitle
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.remote.moviebox.models.*
 import com.aria.stream.utils.BoundedCache
 

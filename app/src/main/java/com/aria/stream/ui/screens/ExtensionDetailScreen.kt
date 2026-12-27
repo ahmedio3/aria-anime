@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aria.stream.data.remote.moviebox.models.VideoFile
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.extensions.ExtensionDetailItem
 import com.aria.stream.extensions.ExtensionEpisodeItem
 import com.aria.stream.extensions.ExtensionHost

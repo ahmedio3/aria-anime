@@ -34,9 +34,6 @@ jobs:
 
       - name: Render the screenshots
         env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
-          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: |
           # Robolectric fetches its android-all jar from Maven Central on the
           # first test run, and that fetch fails now and then with a bare

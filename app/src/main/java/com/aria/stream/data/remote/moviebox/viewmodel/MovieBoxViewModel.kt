@@ -3,6 +3,8 @@ package com.aria.stream.data.remote.moviebox.viewmodel
 import com.aria.stream.utils.userMessageFor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aria.stream.data.model.Subtitle
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.remote.moviebox.models.*
 import com.aria.stream.data.remote.moviebox.repository.MovieBoxRepository
 import kotlinx.coroutines.CancellationException

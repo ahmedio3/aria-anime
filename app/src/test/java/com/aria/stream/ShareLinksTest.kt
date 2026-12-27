@@ -9,49 +9,44 @@ import org.junit.Test
 class ShareLinksTest {
 
     @Test
-    fun malShareLinkIsExplicit() {
+    fun malShareLinkIsExplicitAndDistinct() {
         assertEquals(
-            "https://wacher-app.vercel.app/show/mal/52991",
+            "https://wacher-app.vercel.app/anime/show/mal/52991",
             ShareLinks.malWebUrl(52991)
         )
         assertEquals(ShareLinks.malWebUrl(52991), ShareLinks.webUrl("mal", "52991"))
+        // Films and series are not shareable from the anime-only app.
+        assertEquals("", ShareLinks.webUrl("tv", "1399"))
+        assertEquals("", ShareLinks.webUrl("movie", "693134"))
     }
 
     @Test
-    fun movieBoxShareLinkUsesBareSubjectId() {
+    fun deepLinksRouteToMalOnly() {
         assertEquals(
-            "https://wacher-app.vercel.app/show/tv/6391474290696802080",
-            ShareLinks.webUrl("tv", "mb_6391474290696802080")
-        )
-    }
-
-    @Test
-    fun deepLinksRouteByKind() {
-        assertEquals(
-            "detail/693134/movie",
-            ShareLinks.parseDeepLink("aria", "show", listOf("movie", "693134"))
-        )
-        assertEquals(
-            "detail/1399/tv",
-            ShareLinks.parseDeepLink(
-                "https", ShareLinks.HOST, listOf("show", "tv", "1399")
-            )
-        )
-        assertEquals(
-            "mb_details/6391474290696802080/tv",
-            ShareLinks.parseDeepLink(
-                "aria", "show", listOf("tv", "6391474290696802080")
-            )
+            "mal_details/52991",
+            ShareLinks.parseDeepLink("aria-anime", "show", listOf("mal", "52991"))
         )
         assertEquals(
             "mal_details/52991",
+            ShareLinks.parseDeepLink(
+                "https", "www.${ShareLinks.HOST}",
+                listOf("anime", "show", "mal", "52991")
+            )
+        )
+        // The original app's links open nothing here.
+        assertNull(
             ShareLinks.parseDeepLink("aria", "show", listOf("mal", "52991"))
         )
-        assertEquals(
-            "mal_details/52991",
+        assertNull(
             ShareLinks.parseDeepLink(
-                "https", "www.${ShareLinks.HOST}", listOf("show", "mal", "52991")
+                "https", ShareLinks.HOST, listOf("show", "mal", "52991")
             )
+        )
+        assertNull(
+            ShareLinks.parseDeepLink("aria-anime", "show", listOf("movie", "693134"))
+        )
+        assertNull(
+            ShareLinks.parseDeepLink("aria-anime", "show", listOf("tv", "1399"))
         )
     }
 
@@ -61,26 +56,18 @@ class ShareLinksTest {
         // the app) have no shareable MAL page.
         for (bad in listOf("0", "-12", "abc", "", "99999999999999999999", "12a")) {
             assertNull(
-                ShareLinks.parseDeepLink("aria", "show", listOf("mal", bad))
+                ShareLinks.parseDeepLink("aria-anime", "show", listOf("mal", bad))
             )
         }
-        for (bad in listOf("", "abc", "-1", "12345678901234567890")) {
-            assertNull(
-                ShareLinks.parseDeepLink("aria", "show", listOf("movie", bad))
-            )
-            assertNull(
-                ShareLinks.parseDeepLink("aria", "show", listOf("tv", bad))
-            )
-        }
-        assertNull(ShareLinks.parseDeepLink("aria", "show", listOf("book", "12")))
+        assertNull(ShareLinks.parseDeepLink("aria-anime", "show", listOf("book", "12")))
         assertNull(
             ShareLinks.parseDeepLink(
-                "https", "example.com", listOf("show", "movie", "12")
+                "https", "example.com", listOf("anime", "show", "mal", "12")
             )
         )
         assertNull(
             ShareLinks.parseDeepLink(
-                "https", ShareLinks.HOST, listOf("other", "movie", "12")
+                "https", ShareLinks.HOST, listOf("anime", "other", "mal", "12")
             )
         )
         assertNull(ShareLinks.parseDeepLink(null, null, emptyList()))
@@ -95,7 +82,7 @@ class ShareLinksTest {
             val (key, value) = it.split('=', limit = 2)
             key to java.net.URLDecoder.decode(value, "UTF-8")
         }
-        val route = ShareLinks.parseDeepLink("aria", "ext", emptyList(), query)
+        val route = ShareLinks.parseDeepLink("aria-anime", "ext", emptyList(), query)
         assertEquals(
             "ext_details?provider=Anime3rb" +
                 "&url=https%3A%2F%2Fexample.com%2Ftitle+1" +
@@ -105,12 +92,12 @@ class ShareLinksTest {
         // No provider or a non-web url opens nothing.
         assertNull(
             ShareLinks.parseDeepLink(
-                "aria", "ext", emptyList(), mapOf("url" to "https://x.co/a")
+                "aria-anime", "ext", emptyList(), mapOf("url" to "https://x.co/a")
             )
         )
         assertNull(
             ShareLinks.parseDeepLink(
-                "aria", "ext", emptyList(),
+                "aria-anime", "ext", emptyList(),
                 mapOf("provider" to "P", "url" to "file:///etc/passwd")
             )
         )

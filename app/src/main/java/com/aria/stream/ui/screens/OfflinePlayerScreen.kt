@@ -96,7 +96,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import com.aria.stream.MainActivity
 import com.aria.stream.data.local.DownloadEntity
-import com.aria.stream.data.remote.moviebox.models.VideoFile
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.ui.viewmodel.RequestState
 import com.aria.stream.ui.components.moviebox.MovieBoxOverrideSheet
 import com.aria.stream.ui.components.DownloadedSubtitleBrowser
@@ -180,9 +180,9 @@ internal fun keepScreenOn(isPlaying: Boolean, isBuffering: Boolean): Boolean =
  * Unknown sentinel and collapsing hid every link but one.
  */
 internal fun qualityRowFiles(
-    files: List<com.aria.stream.data.remote.moviebox.models.VideoFile>,
+    files: List<com.aria.stream.data.model.VideoFile>,
     perLink: Boolean,
-): List<com.aria.stream.data.remote.moviebox.models.VideoFile> =
+): List<com.aria.stream.data.model.VideoFile> =
     if (perLink) files else files.distinctBy { it.resolution }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1882,7 +1882,7 @@ fun OfflinePlayerScreen(
                     .replace("\\s*\\([^)]*\\)\\s*".toRegex(), "")
                 val searchTypeFallback = if (isTv) "series" else "movie"
 
-                var videoList: List<com.aria.stream.data.remote.moviebox.models.VideoFile> =
+                var videoList: List<com.aria.stream.data.model.VideoFile> =
                     emptyList()
                 // Kept outside the block: the subtitle step below asks MovieBox for
                 // subtitles by this id when the chosen stream carries none.

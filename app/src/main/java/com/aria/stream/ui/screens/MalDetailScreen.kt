@@ -985,7 +985,7 @@ private fun MalSourceSheet(
     var manualError by remember { mutableStateOf<String?>(null) }
     var downloadChoices by remember {
         mutableStateOf<Triple<ExtensionProviderInfo, ProviderState.Matched,
-            List<com.aria.stream.data.remote.moviebox.models.VideoFile>>?>(null)
+            List<com.aria.stream.data.model.VideoFile>>?>(null)
     }
 
     suspend fun verifyMatch(
@@ -1168,7 +1168,7 @@ private fun MalSourceSheet(
     fun startDownload(
         provider: ExtensionProviderInfo,
         state: ProviderState.Matched,
-        file: com.aria.stream.data.remote.moviebox.models.VideoFile,
+        file: com.aria.stream.data.model.VideoFile,
     ) {
         com.aria.stream.data.local.WorkRefStore.putAsync(
             context,

@@ -41,7 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aria.stream.data.remote.moviebox.models.VideoFile
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.social.SocialRepository
 import com.aria.stream.ui.components.AppMenuCapsule
 import com.aria.stream.ui.components.AppMenuItem

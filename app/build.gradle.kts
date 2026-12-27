@@ -12,27 +12,18 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aria.stream"
+    applicationId = "com.aria.stream.anime"
     minSdk = 24
     targetSdk = 36
-    // Version ladder (do not improvise numbers here):
-    // - The shipped stable 1.5.0 uses the legacy code 11500, so its stable
-    //   code is 11500000: above every 1.4.47 beta (max 11447999), so it
-    //   installs over them without an uninstall.
+    // Version ladder for this separate anime-only app (its own
+    // applicationId, so no install-over relationship with ARIA):
     // - A beta build (CI passes ARIA_BETA_SEQ/ARIA_BETA_BRANCH for every
     //   non-release build) is named "<base>-beta.<run number>" and coded
-    //   legacy * 1000 + min(run number, 999): above the shipped stable, so
-    //   it installs over it, and below the next stable, so the next stable
-    //   installs over every beta without an uninstall. Equal codes between
-    //   late betas are fine; Android allows reinstalling the same code.
-    // - Merging to stable: bump baseVersionName/baseLegacyCode to the next
-    //   release (1.5.1 -> 11501) and build with [release]. Release builds
-    //   get no beta env, so the beta suffix and branch vanish on their own,
-    //   and the stable code becomes legacy * 1000, above every beta of the
-    //   previous base. Any other next-stable name must still use a legacy
-    //   code of at least 11501.
-    val baseVersionName = "1.5.0"
-    val baseLegacyCode = 11500
+    //   legacy * 1000 + min(run number, 999).
+    // - A release build gets legacy * 1000, above every beta of the same
+    //   base. Bump baseVersionName/baseLegacyCode together per release.
+    val baseVersionName = "1.0.0"
+    val baseLegacyCode = 10000
     val betaSeq = System.getenv("ARIA_BETA_SEQ")?.toIntOrNull()
     val betaBranch = System.getenv("ARIA_BETA_BRANCH")?.takeIf { it.isNotBlank() }
     val isBeta = betaSeq != null && betaBranch != null

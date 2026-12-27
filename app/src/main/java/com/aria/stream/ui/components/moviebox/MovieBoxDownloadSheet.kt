@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.data.remote.moviebox.models.MovieBoxSeason
-import com.aria.stream.data.remote.moviebox.models.VideoFile
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.remote.moviebox.viewmodel.MovieBoxState
 import com.aria.stream.data.remote.moviebox.viewmodel.MovieBoxViewModel
 import com.aria.stream.ui.components.CircularSelectionIndicator
