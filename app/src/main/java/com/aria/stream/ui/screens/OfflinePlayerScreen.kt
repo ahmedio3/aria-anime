@@ -1634,6 +1634,42 @@ fun OfflinePlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Floating download, above the video and its
+                // controls: downloads the quality playing right now,
+                // no sheet. Hidden once this episode is on disk.
+                val playingFile = selectedVideoFile
+                if (playingFile != null &&
+                    streamOrigin.startsWith("ext:") &&
+                    downloadsList.none {
+                        it.status == "completed" &&
+                            (it.id == "$activeId-ext" || it.id == activeId) &&
+                            completedDownloadFileExists(it)
+                    }
+                ) {
+                    com.aria.stream.ui.components.AriaFloatingActionButton(
+                        onClick = {
+                            if (playingFile.streamType == "hls") {
+                                Toast.makeText(
+                                    context,
+                                    "الروابط المتاحة بصيغة HLS فقط، والتنزيل لا يدعمها بعد",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                startExtensionDownload(playingFile)
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .zIndex(4f)
+                            .padding(end = 16.dp, bottom = 76.dp)
+                    ) {
+                        Icon(
+                            imageVector = AriaIcons.Download,
+                            contentDescription = "تنزيل الحلقة بالجودة الحالية"
+                        )
+                    }
+                }
+
                 extensionDownloadChoices?.let { choices ->
                     com.aria.stream.ui.components.detail.DownloadQualitySheet(
                         files = choices,

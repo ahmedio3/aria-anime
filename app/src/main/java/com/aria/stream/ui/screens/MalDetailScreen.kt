@@ -357,6 +357,10 @@ fun MalDetailScreen(
     }
 
     var sourceEpisode by remember { mutableStateOf<MalEpisode?>(null) }
+    // True when the floating download button opened the flow: the
+    // episode resolves through Anime3rb and the quality sheet opens
+    // instead of the player.
+    var sourceDownload by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
@@ -490,6 +494,7 @@ fun MalDetailScreen(
                                                     local.localFilePath
                                                 )
                                             } else {
+                                                sourceDownload = false
                                                 sourceEpisode = primaryTarget
                                             }
                                         },
@@ -661,6 +666,7 @@ fun MalDetailScreen(
                                             local.localFilePath
                                         )
                                     } else {
+                                        sourceDownload = false
                                         sourceEpisode = episode
                                     }
                                 },
@@ -885,6 +891,31 @@ fun MalDetailScreen(
                     .padding(bottom = 18.dp)
             )
         }
+
+        // Floating download: resolves the current (or first) episode
+        // through Anime3rb and opens the quality sheet. It floats
+        // above the list and the resume button.
+        val downloadTarget = shownEpisodes.firstOrNull {
+            it.number == resumeEpisode
+        } ?: shownEpisodes.firstOrNull()
+        if (loaded != null && downloadTarget != null) {
+            com.aria.stream.ui.components.AriaFloatingActionButton(
+                onClick = {
+                    sourceDownload = true
+                    sourceEpisode = downloadTarget
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(3f)
+                    .navigationBarsPadding()
+                    .padding(end = 18.dp, bottom = 84.dp)
+            ) {
+                Icon(
+                    imageVector = AriaIcons.Download,
+                    contentDescription = "تنزيل الحلقة"
+                )
+            }
+        }
     }
 
     val episode = sourceEpisode
@@ -904,6 +935,7 @@ fun MalDetailScreen(
                 onPlayClick(mediaId, playTitle, "")
             },
             viewModel = viewModel,
+            directDownload = sourceDownload,
         )
     }
 
@@ -957,6 +989,8 @@ private fun MalSourceSheet(
     onOpenExtensions: () -> Unit,
     onPlay: (mediaId: String, title: String) -> Unit,
     viewModel: MovieViewModel,
+    /** True: resolve and open the quality sheet instead of playing. */
+    directDownload: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1045,12 +1079,6 @@ private fun MalSourceSheet(
                     ProviderState.NotFound
                 }
         }
-    }
-
-    LaunchedEffect(anime.malId, episode.number, providers) {
-        providers.map { provider ->
-            async { resolveProvider(provider) }
-        }.awaitAll()
     }
 
     fun playFrom(
@@ -1149,6 +1177,37 @@ private fun MalSourceSheet(
                     ).show()
                 }
             resolvingProvider = null
+        }
+    }
+
+    // Direct open: Anime3rb is the bundled source, so an episode tap
+    // resolves it alone and goes straight to the player (or the
+    // quality sheet for a download). The source picker below is only
+    // the fallback when Anime3rb is missing, ambiguous, or fails —
+    // never a dead end, and never a silent switch to another source.
+    val directProvider = providers.firstOrNull {
+        it.providerName.equals("Anime3rb", ignoreCase = true)
+    }
+    var showPicker by remember(anime.malId, episode.number) {
+        mutableStateOf(directProvider == null)
+    }
+    LaunchedEffect(anime.malId, episode.number, providers) {
+        val direct = directProvider
+        if (direct == null) {
+            providers.map { provider ->
+                async { resolveProvider(provider) }
+            }.awaitAll()
+            return@LaunchedEffect
+        }
+        resolveProvider(direct)
+        val state = states[direct.providerName]
+        if (state is ProviderState.Matched) {
+            playFrom(direct, state, download = directDownload)
+        } else {
+            showPicker = true
+            providers.filter { it.providerName != direct.providerName }
+                .map { provider -> async { resolveProvider(provider) } }
+                .awaitAll()
         }
     }
 
@@ -1267,7 +1326,49 @@ private fun MalSourceSheet(
         }
     }
 
-    AriaSheet(
+    if (!showPicker && downloadChoices == null) {
+        AriaSheet(
+            onDismissRequest = onDismiss,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text(
+                        text = if (directDownload) {
+                            "جارٍ تجهيز روابط التنزيل…"
+                        } else if (anime.isMovie) {
+                            "جارٍ فتح الفيلم…"
+                        } else {
+                            "جارٍ فتح الحلقة ${episode.number}…"
+                        },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                AriaOutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(text = "إلغاء", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    if (showPicker) AriaSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface
     ) {

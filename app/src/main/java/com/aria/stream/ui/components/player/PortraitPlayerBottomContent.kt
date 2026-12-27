@@ -234,9 +234,6 @@ fun PortraitPlayerBottomContent(
             }
         }
 
-        // 2. ACTION ROW            }
-        }
-
         // 2. ACTION ROW (iOS-style pill buttons: Quality Dropdown, Speed, Download)
         Row(
             modifier = Modifier
