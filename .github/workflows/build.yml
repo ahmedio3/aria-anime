@@ -84,7 +84,6 @@ jobs:
 
       - name: Build release APK
         if: steps.kind.outputs.is_release == 'true'
-        env:
         run: gradle assembleRelease
 
       - name: Collect the APK under the published name

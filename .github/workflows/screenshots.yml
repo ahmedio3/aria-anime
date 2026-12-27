@@ -33,7 +33,6 @@ jobs:
           cache-read-only: false
 
       - name: Render the screenshots
-        env:
         run: |
           # Robolectric fetches its android-all jar from Maven Central on the
           # first test run, and that fetch fails now and then with a bare
