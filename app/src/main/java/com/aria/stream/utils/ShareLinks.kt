@@ -81,3 +81,4 @@ object ShareLinks {
     /** intent://show/mal/<id>#Intent;scheme=aria-anime;package=...;end */
     fun intentUrl(mediaType: String, id: String): String =
         "intent://show/$mediaType/$id#Intent;scheme=$SCHEME;package=$PACKAGE_NAME;end"
+}

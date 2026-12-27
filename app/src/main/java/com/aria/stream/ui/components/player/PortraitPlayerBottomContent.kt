@@ -128,6 +128,11 @@ fun PortraitPlayerBottomContent(
     val scope = rememberCoroutineScope()
 
     // Auto-scroll to currently playing episode
+    val seasonOptions = remember(availableSeasons, episodes) {
+        availableSeasons.ifEmpty {
+            episodes.map { it.season }.distinct().sorted()
+        }
+    }
     val seasonEpisodes = remember(episodes, selectedSeason) {
         episodes.filter { it.season == selectedSeason }.sortedBy { it.episode }
     }
