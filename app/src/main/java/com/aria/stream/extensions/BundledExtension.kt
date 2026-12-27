@@ -23,16 +23,28 @@ object BundledExtension {
     const val ASSET_PATH: String = "extensions/anime3rb.cs3"
 
     /** The extension's internal name, as its repository index calls it. */
-    const val INTERNAL_NAME: String = "Anime3rb"
+    const val INTERNAL_NAME: String = "Anim3rb"
 
     /** Display name shown in the extensions list. */
     const val DISPLAY_NAME: String = "Anime3rb"
 
     /** Version of the bundled package; the repository offers updates above it. */
-    const val BUNDLED_VERSION: Int = 0
+    const val BUNDLED_VERSION: Int = 2
 
     /** Repository short code registered for updates. */
     const val REPOSITORY_CODE: String = "arb"
+
+    /** The repository the bundled package came from, for updates. */
+    const val REPOSITORY_URL: String =
+        "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo"
+
+    /** Where the repository serves this package from. */
+    const val PLUGIN_URL: String =
+        "https://raw.githubusercontent.com/Abodabodd/re-3arabi/builds/Anim3rb.cs3"
+
+    /** SHA-256 of the bundled package, as the repository index states. */
+    const val FILE_HASH: String =
+        "sha256-60549f8a6def2dc2455c6d2aba476104ca676e7c935d09e6f8e41ca6a3d51d67"
 
     private const val PREFS = "bundled_extension"
     private const val KEY_FIRST_RUN_DONE = "first_run_done"
@@ -60,12 +72,13 @@ object BundledExtension {
             }.getOrNull()
         } ?: return // No bundled package in this build; retry next start.
         val plugin = SitePluginInfo(
-            url = "",
+            url = PLUGIN_URL,
             version = BUNDLED_VERSION,
             name = DISPLAY_NAME,
             internalName = INTERNAL_NAME,
+            fileHash = FILE_HASH,
         )
-        manager.install(plugin, repositoryUrl = null, activity, bytes)
+        manager.install(plugin, repositoryUrl = REPOSITORY_URL, activity, bytes)
             .onSuccess {
                 prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, true).apply()
             }

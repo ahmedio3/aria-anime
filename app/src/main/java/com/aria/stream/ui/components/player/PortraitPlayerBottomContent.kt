@@ -703,6 +703,7 @@ fun PortraitPlayerBottomContent(
                     }
                 }
             }
+        }
     }
 }
 
