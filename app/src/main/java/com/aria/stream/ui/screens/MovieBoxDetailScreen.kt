@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.aria.stream.data.local.RecentViewedItem
+import com.aria.stream.data.model.Subtitle
+import com.aria.stream.data.model.VideoFile
 import com.aria.stream.data.remote.moviebox.models.*
 import com.aria.stream.data.remote.moviebox.viewmodel.MovieBoxViewModel
 import com.aria.stream.ui.components.home.MovieBoxSimilarRail
