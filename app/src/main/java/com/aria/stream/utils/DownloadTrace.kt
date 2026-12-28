@@ -16,6 +16,7 @@ object DownloadTrace {
 
     private const val MAX_EVENTS = 30
     private val events = LinkedHashMap<String, ArrayDeque<String>>()
+    private val failureLabels = mutableMapOf<String, String>()
 
     @Synchronized
     fun note(downloadId: String, event: String) {
@@ -30,8 +31,18 @@ object DownloadTrace {
         events[downloadId]?.joinToString("\n") ?: "no events"
 
     @Synchronized
+    fun fail(downloadId: String, label: String) {
+        failureLabels[downloadId] = label
+    }
+
+    @Synchronized
+    fun failureLabel(downloadId: String): String? =
+        failureLabels[downloadId]
+
+    @Synchronized
     fun clear(downloadId: String) {
         events.remove(downloadId)
+        failureLabels.remove(downloadId)
     }
 
     @Synchronized

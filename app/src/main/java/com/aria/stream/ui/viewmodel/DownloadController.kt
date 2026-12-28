@@ -735,7 +735,8 @@ class DownloadController private constructor(
                              }
                              repository.addDownload(current.copy(
                                  status = "error",
-                                 downloadSpeed = "خطأ في التنزيل"
+                                 downloadSpeed = com.aria.stream.utils.DownloadTrace
+                                     .failureLabel(downloadId) ?: "خطأ في التنزيل"
                              ))
                          }
                     }
