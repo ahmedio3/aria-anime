@@ -100,3 +100,19 @@
 -dontwarn com.fasterxml.jackson.**
 -dontwarn kotlinx.serialization.**
 -dontwarn org.jsoup.**
+
+# ------------------------------------------------- Jackson + kotlin-reflect
+# The app's own extension JSON no longer depends on Jackson reflection; these
+# rules keep the CloudStream API the extensions call (which uses the same
+# mapper) working under R8 too.
+-keep class com.fasterxml.jackson.databind.** { *; }
+-keep class com.fasterxml.jackson.core.** { *; }
+-keep class com.fasterxml.jackson.annotation.** { *; }
+-keep class com.fasterxml.jackson.module.kotlin.** { *; }
+-keep class kotlin.reflect.** { *; }
+-keepclassmembers class * {
+    @com.fasterxml.jackson.annotation.* <fields>;
+    @com.fasterxml.jackson.annotation.* <methods>;
+    @com.fasterxml.jackson.annotation.* <init>(...);
+}
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod

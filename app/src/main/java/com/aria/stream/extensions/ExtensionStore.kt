@@ -1,7 +1,5 @@
 package com.aria.stream.extensions
 
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.lagradost.cloudstream3.mapper
 import java.io.File
 import java.security.MessageDigest
 
@@ -45,7 +43,7 @@ class ExtensionStore(private val baseDir: File) {
     private fun parseState(file: File): ExtensionState? {
         if (!file.isFile) return null
         return runCatching {
-            mapper.readValue<ExtensionState>(file.readText())
+            ExtensionJson.readState(file.readText())
         }.getOrNull()
     }
 
@@ -72,7 +70,7 @@ class ExtensionStore(private val baseDir: File) {
 
     private fun saveLocked(state: ExtensionState) {
         extensionsDir.mkdirs()
-        val text = mapper.writeValueAsString(state)
+        val text = ExtensionJson.writeState(state)
         val tmp = File(extensionsDir, "state.json.tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(stateFile)) {

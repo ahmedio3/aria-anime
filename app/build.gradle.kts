@@ -24,8 +24,8 @@ android {
     // - A release build gets legacy * 1000, above every beta of the same
     //   base, so it installs over them. Bump baseVersionName and
     //   baseLegacyCode together per release.
-    val baseVersionName = "1.1.1"
-    val baseLegacyCode = 10002
+    val baseVersionName = "1.1.2"
+    val baseLegacyCode = 10003
     val betaSeq = System.getenv("ARIA_BETA_SEQ")?.toIntOrNull()
     val betaBranch = System.getenv("ARIA_BETA_BRANCH")?.takeIf { it.isNotBlank() }
     val isBeta = betaSeq != null && betaBranch != null

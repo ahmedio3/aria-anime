@@ -1,8 +1,6 @@
 package com.aria.stream.extensions
 
 import com.aria.stream.data.remote.HttpClients
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.lagradost.cloudstream3.mapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -219,11 +217,8 @@ class RepositoryClient(
         }
 
         fun parseRepositoryJson(text: String, sourceUrl: String): RepositoryInfo? =
-            runCatching {
-                val repo = mapper.readValue<RepositoryInfo>(text)
-                if (repo.pluginLists.isEmpty()) null
-                else repo.copy(sourceUrl = sourceUrl)
-            }.getOrNull()
+            ExtensionJson.parseRepository(text, sourceUrl)
+                ?.takeIf { it.pluginLists.isNotEmpty() }
 
         /**
          * One entry per internal name, the highest version winning:
@@ -243,10 +238,7 @@ class RepositoryClient(
         }
 
         fun parsePluginsJson(text: String): List<SitePluginInfo>? =
-            runCatching {
-                mapper.readValue<List<SitePluginInfo>>(text)
-                    .filter { it.internalName.isNotBlank() && it.url.isNotBlank() }
-            }.getOrNull()
+            ExtensionJson.parsePlugins(text)
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes)

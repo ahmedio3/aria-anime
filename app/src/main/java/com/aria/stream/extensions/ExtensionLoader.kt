@@ -2,11 +2,8 @@ package com.aria.stream.extensions
 
 import android.app.Activity
 import dalvik.system.PathClassLoader
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
-import com.lagradost.cloudstream3.mapper
-import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
@@ -63,13 +60,11 @@ object ExtensionLoader {
                 )
             }
             val text = zip.getInputStream(manifestEntry).bufferedReader().readText()
-            val manifest = mapper.readValue<BasePlugin.Manifest>(text)
-            ExtensionManifest(
-                name = manifest.name,
-                pluginClassName = manifest.pluginClassName,
-                requiresResources = manifest.requiresResources,
-                version = manifest.version,
-            )
+            ExtensionJson.parseManifest(text)
+                ?: throw ExtensionException(
+                    ExtensionErrorKind.InvalidPackage,
+                    "Extension manifest.json is not valid JSON"
+                )
         }
     }.mapError(ExtensionErrorKind.InvalidPackage)
 
