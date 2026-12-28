@@ -73,6 +73,53 @@ fun DownloadsScreen(
         playlistGroups.filter { it.value.isNotEmpty() }
     }
 
+    // Watch path merged with downloads: MAL parts of one story
+    // (seasons, split parts) are one entry named after the first
+    // part, not a folder per part. The order loads beside the
+    // list; until it answers, each part keeps its own card.
+    var watchOrders by remember {
+        mutableStateOf<Map<Int, com.aria.stream.mal.MalWatchOrder>>(
+            emptyMap()
+        )
+    }
+    val downloadedMalIds = remember(seriesPlaylists) {
+        seriesPlaylists.keys.mapNotNull {
+            it.removePrefix("ext_mal").toIntOrNull()
+        }.filter { it > 0 }.distinct()
+    }
+    LaunchedEffect(downloadedMalIds) {
+        val missing = downloadedMalIds.filter { it !in watchOrders }
+        if (missing.isNotEmpty()) {
+            val loaded = missing.mapNotNull { id ->
+                com.aria.stream.mal.MalClient.watchOrder(context, id)
+                    .getOrNull()?.let { id to it }
+            }.toMap()
+            if (loaded.isNotEmpty()) watchOrders = watchOrders + loaded
+        }
+    }
+    // One family per story: key, its media ids, and the order that
+    // merged them (null for a direct extension work or no order).
+    data class DownloadFamily(
+        val key: String,
+        val mediaIds: List<String>,
+        val order: com.aria.stream.mal.MalWatchOrder?,
+    )
+    val families = remember(seriesPlaylists, watchOrders) {
+        val byKey = LinkedHashMap<String, MutableList<String>>()
+        val orderByKey = mutableMapOf<String, com.aria.stream.mal.MalWatchOrder?>()
+        for (mediaId in seriesPlaylists.keys) {
+            val malId = mediaId.removePrefix("ext_mal").toIntOrNull() ?: 0
+            val order = watchOrders[malId]?.takeIf { it.hasOrder }
+            val root = order?.mainLine?.firstOrNull()?.malId
+            val key = if (root != null) "mal-family-$root" else mediaId
+            byKey.getOrPut(key) { mutableListOf() } += mediaId
+            if (order != null) orderByKey[key] = order
+        }
+        byKey.map { (key, ids) ->
+            DownloadFamily(key, ids, orderByKey[key])
+        }
+    }
+
     // Movies are kept individual
     val individualDownloads = remember(downloads) {
         downloads.filter { it.mediaType == "movie" }
@@ -122,10 +169,23 @@ fun DownloadsScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    itemsByKey(seriesPlaylists.keys.toList(), id = { it }) { mediaId ->
-                                        val playlistEpisodes = playlistGroups[mediaId] ?: emptyList()
-                                        val parentTitle = playlistEpisodes.firstOrNull()?.title?.substringBefore(" - ") ?: "مسلسل"
-                                        val posterPath = playlistEpisodes.firstOrNull { it.posterPath.isNotBlank() }?.posterPath ?: ""
+                                    itemsByKey(families, id = { it.key }) { family ->
+                                        val playlistEpisodes = family.mediaIds
+                                            .flatMap { playlistGroups[it].orEmpty() }
+                                        val firstPart = family.order
+                                            ?.mainLine?.firstOrNull()
+                                        // Named after the first part of
+                                        // the anime, as the watch path
+                                        // names it.
+                                        val parentTitle = firstPart?.title
+                                            ?: playlistEpisodes.firstOrNull()
+                                                ?.title?.substringBefore(" - ")
+                                            ?: "مسلسل"
+                                        val posterPath = firstPart?.posterUrl
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: playlistEpisodes
+                                                .firstOrNull { it.posterPath.isNotBlank() }
+                                                ?.posterPath ?: ""
                                         val completedCount = playlistEpisodes.count { it.status == "completed" }
                                         val downloadingCount = playlistEpisodes.count { it.status == "downloading" || it.status == "queued" }
 
@@ -136,7 +196,15 @@ fun DownloadsScreen(
                                                 completedCount = completedCount,
                                                 downloadingCount = downloadingCount,
                                                 onClick = {
-                                                    navController.navigate("series_downloads/$mediaId")
+                                                    if (firstPart != null) {
+                                                        navController.navigate(
+                                                            "mal_downloads_family/${firstPart.malId}"
+                                                        )
+                                                    } else {
+                                                        navController.navigate(
+                                                            "series_downloads/${family.mediaIds.first()}"
+                                                        )
+                                                    }
                                                 }
                                             )
                                         }
@@ -206,7 +274,7 @@ fun DownloadsScreen(
                     options = listOf(
                         // No (0) flash before Room's first answer.
                         if (downloads.isEmpty() && !settledEmpty) "المسلسلات"
-                        else "المسلسلات (${seriesPlaylists.size})",
+                        else "المسلسلات (${families.size})",
                         if (downloads.isEmpty() && !settledEmpty) "الأفلام"
                         else "الأفلام (${individualDownloads.size})",
                         "محلي"

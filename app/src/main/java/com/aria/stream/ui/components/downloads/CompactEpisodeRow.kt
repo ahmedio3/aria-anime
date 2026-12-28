@@ -312,8 +312,12 @@ fun CompactEpisodeRow(
                             )
                         }
                         // Source tag next to quality (legacy AFY rows or
-                        // the extension's name).
-                        sourceTagLabel(item.source)?.let { SourceTag(it) }
+                        // the extension's name). Anime3rb is the
+                        // bundled source, so its tag says nothing and
+                        // stays hidden on this page.
+                        sourceTagLabel(item.source)
+                            ?.takeUnless { it.equals("anime3rb", ignoreCase = true) }
+                            ?.let { SourceTag(it) }
                         if (fillerKind == "filler" || fillerKind == "mixed") {
                             FillerChip(partial = fillerKind == "mixed")
                         }

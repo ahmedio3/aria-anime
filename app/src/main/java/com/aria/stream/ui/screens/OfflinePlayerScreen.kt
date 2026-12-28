@@ -1634,42 +1634,6 @@ fun OfflinePlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Floating download, above the video and its
-                // controls: downloads the quality playing right now,
-                // no sheet. Hidden once this episode is on disk.
-                val playingFile = selectedVideoFile
-                if (playingFile != null &&
-                    streamOrigin.startsWith("ext:") &&
-                    downloadsList.none {
-                        it.status == "completed" &&
-                            (it.id == "$activeId-ext" || it.id == activeId) &&
-                            completedDownloadFileExists(it)
-                    }
-                ) {
-                    com.aria.stream.ui.components.AriaFloatingActionButton(
-                        onClick = {
-                            if (playingFile.streamType == "hls") {
-                                Toast.makeText(
-                                    context,
-                                    "الروابط المتاحة بصيغة HLS فقط، والتنزيل لا يدعمها بعد",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                startExtensionDownload(playingFile)
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .zIndex(4f)
-                            .padding(end = 16.dp, bottom = 76.dp)
-                    ) {
-                        Icon(
-                            imageVector = AriaIcons.Download,
-                            contentDescription = "تنزيل الحلقة بالجودة الحالية"
-                        )
-                    }
-                }
-
                 extensionDownloadChoices?.let { choices ->
                     com.aria.stream.ui.components.detail.DownloadQualitySheet(
                         files = choices,
@@ -1937,14 +1901,7 @@ fun OfflinePlayerScreen(
                                 .padding(top = 16.dp),
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            Text(
-                                text = "سرعة مضاعفة",
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier
-                                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                            )
+                            SpeedUpBadge()
                         }
                     }
                 } else {
@@ -2357,14 +2314,7 @@ fun OfflinePlayerScreen(
                     .padding(top = 32.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Text(
-                    text = "سرعة مضاعفة",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                SpeedUpBadge()
             }
         }
 
@@ -2439,8 +2389,9 @@ fun OfflinePlayerScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             if (isTv) {
-                                val sNum = currentSeason
-                                val eNum = currentEpisode
+                                // The season/episode tag below the
+                                // video carries the numbers; beside
+                                // the name they only repeat it.
                                 Text(
                                     text = activeTitle.substringBefore(" - "),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -2448,14 +2399,6 @@ fun OfflinePlayerScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "S$sNum - E$eNum",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    softWrap = false
                                 )
                             } else {
                                 Text(
@@ -3148,3 +3091,37 @@ fun OfflinePlayerScreen(
         }
 
     }
+
+/**
+ * Long-press speed badge: a fast-forward icon and "2x", laid out
+ * left-to-right so it never renders reversed inside the RTL player.
+ */
+@Composable
+private fun SpeedUpBadge() {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides
+            androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.FastForward,
+                contentDescription = "سرعة مضاعفة",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "2x",
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold
+                )
+            )
+        }
+    }
+}

@@ -65,6 +65,15 @@ fun MalWatchOrderScreen(
     malId: Int,
     onBackClick: () -> Unit,
     onOpenMal: (malId: Int, title: String, posterUrl: String) -> Unit,
+    /**
+     * Downloads mode: downloaded-episode counts by MAL id. When
+     * set, the page is the watch path merged with the downloads —
+     * only the downloaded parts appear, in watch order, and
+     * tapping one opens its downloaded-series page instead of
+     * its catalog page.
+     */
+    downloadedCounts: Map<Int, Int>? = null,
+    onOpenDownloaded: (malId: Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     var order by remember(malId) { mutableStateOf<MalWatchOrder?>(null) }
@@ -112,13 +121,104 @@ fun MalWatchOrderScreen(
                 else -> {
                     item(key = "intro") {
                         Text(
-                            text = orderIntro(loaded),
+                            text = if (downloadedCounts != null) {
+                                "مسار المشاهدة، والمواسم المنزّلة فقط. " +
+                                    "اضغط أي جزء لفتح حلقاته المنزّلة."
+                            } else {
+                                orderIntro(loaded)
+                            },
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onBackground
                                 .copy(alpha = 0.65f),
                         )
                         Spacer(modifier = Modifier.height(20.dp))
                     }
+                    if (downloadedCounts != null) {
+                        val downloadedNodes = (
+                            loaded.mainLine.mapIndexed { index, node ->
+                                index to node
+                            } + (loaded.side + loaded.summary +
+                                loaded.alternative).map { -1 to it }
+                            ).distinctBy { it.second.malId }
+                            .filter {
+                                (downloadedCounts[it.second.malId] ?: 0) > 0
+                            }
+                        if (downloadedNodes.isEmpty()) {
+                            item(key = "no-downloaded") {
+                                Text(
+                                    text = "لا توجد أجزاء منزّلة من هذا العمل بعد",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme
+                                        .onBackground.copy(alpha = 0.65f),
+                                )
+                            }
+                        }
+                        items(
+                            downloadedNodes,
+                            key = { "downloaded-${it.second.malId}" }
+                        ) { (index, node) ->
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    horizontalAlignment =
+                                        Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                MaterialTheme.colorScheme
+                                                    .primary
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (index >= 0) {
+                                                "${index + 1}"
+                                            } else {
+                                                "•"
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme
+                                                .onPrimary,
+                                        )
+                                    }
+                                    if (node != downloadedNodes.last().second) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(2.dp)
+                                                .height(56.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme
+                                                        .onBackground
+                                                        .copy(alpha = 0.16f)
+                                                ),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    // The part's own watch-path name:
+                                    // a part may be split in two, so
+                                    // it is never renamed a season.
+                                    EntryRow(
+                                        entry = node,
+                                        isCurrent = false,
+                                        badge = "تم تنزيل " +
+                                            ArabicPlural.episodes(
+                                                downloadedCounts[node.malId]
+                                                    ?: 0
+                                            ),
+                                        onOpenMal = { id, _, _ ->
+                                            onOpenDownloaded(id)
+                                        },
+                                    )
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                }
+                            }
+                        }
+                    } else {
                     if (loaded.branchBefore.isNotEmpty()) {
                         item(key = "branch-before") {
                             BranchOptions(
@@ -181,6 +281,7 @@ fun MalWatchOrderScreen(
                                 .copy(alpha = 0.65f),
                         )
                         Spacer(modifier = Modifier.navigationBarsPadding())
+                    }
                     }
                 }
             }

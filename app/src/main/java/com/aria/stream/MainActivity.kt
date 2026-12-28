@@ -398,7 +398,14 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     .filter {
                         it.status == "downloading" || it.status == "paused" || it.status == "queued"
                     }
-                if (showDownloadFab && activeDownloads.isNotEmpty() && !isPlayerRoute && !isSearchActive) {
+                // The active-downloads icon stays above everything,
+                // in search and in the player too; only the landscape
+                // player hides it. It opens the active-downloads
+                // sheet even when nothing is downloading yet.
+                val isLandscapePlayer = isPlayerRoute &&
+                    LocalConfiguration.current.orientation ==
+                        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                if (showDownloadFab && !isLandscapePlayer) {
                     val config = LocalConfiguration.current
                     val screenWidthDp = config.screenWidthDp.toFloat()
                     val screenHeightDp = config.screenHeightDp.toFloat()
@@ -454,7 +461,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                             )
                             Icon(
                                 imageVector = AriaIcons.Download,
-                                contentDescription = "التنزيلات",
+                                contentDescription = "التنزيلات النشطة",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -750,6 +757,44 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                             "mal_details/$id?title=${Uri.encode(title)}" +
                                 "&posterUrl=${Uri.encode(poster)}"
                         )
+                    }
+                )
+            }
+
+            // Watch path merged with downloads: one entry per story,
+            // downloaded parts only, each opening its own
+            // downloaded-series page.
+            composable(
+                route = "mal_downloads_family/{malId}",
+                arguments = listOf(
+                    navArgument("malId") { type = NavType.IntType }
+                )
+            ) { backStackEntry ->
+                val familyMalId = backStackEntry.arguments
+                    ?.getInt("malId") ?: 0
+                val allDownloads by movieViewModel.downloads
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                val downloadedCounts = remember(allDownloads) {
+                    allDownloads.filter { it.mediaType == "tv" }
+                        .groupBy { it.mediaId }
+                        .mapNotNull { (mediaId, rows) ->
+                            mediaId.removePrefix("ext_mal")
+                                .toIntOrNull()?.takeIf { it > 0 }
+                                ?.let { it to rows.size }
+                        }.toMap()
+                }
+                com.aria.stream.ui.screens.MalWatchOrderScreen(
+                    malId = familyMalId,
+                    onBackClick = { navController.popBackStack() },
+                    onOpenMal = { id, title, poster ->
+                        navController.navigate(
+                            "mal_details/$id?title=${Uri.encode(title)}" +
+                                "&posterUrl=${Uri.encode(poster)}"
+                        )
+                    },
+                    downloadedCounts = downloadedCounts,
+                    onOpenDownloaded = { id ->
+                        navController.navigate("series_downloads/ext_mal$id")
                     }
                 )
             }

@@ -357,8 +357,8 @@ fun MalDetailScreen(
     }
 
     var sourceEpisode by remember { mutableStateOf<MalEpisode?>(null) }
-    // True when the floating download button opened the flow: the
-    // episode resolves through Anime3rb and the quality sheet opens
+    // True when a download button opened the flow: the episode
+    // resolves through Anime3rb and the quality sheet opens
     // instead of the player.
     var sourceDownload by remember { mutableStateOf(false) }
 
@@ -755,12 +755,24 @@ fun MalDetailScreen(
                                         modifier = Modifier.padding(top = 4.dp)
                                     )
                                 }
-                                Icon(
-                                    imageVector = AriaIcons.PlayCircle,
-                                    contentDescription = "اختيار مصدر الحلقة",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                // Download instead of a watch icon:
+                                // same flow as the player's download
+                                // button — resolve the source, then
+                                // pick the quality in the sheet.
+                                AriaIconButton(
+                                    onClick = {
+                                        sourceDownload = true
+                                        sourceEpisode = episode
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AriaIcons.Download,
+                                        contentDescription = "تنزيل الحلقة ${episode.number}",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                             }
                             }
                         }
@@ -892,30 +904,6 @@ fun MalDetailScreen(
             )
         }
 
-        // Floating download: resolves the current (or first) episode
-        // through Anime3rb and opens the quality sheet. It floats
-        // above the list and the resume button.
-        val downloadTarget = shownEpisodes.firstOrNull {
-            it.number == resumeEpisode
-        } ?: shownEpisodes.firstOrNull()
-        if (loaded != null && downloadTarget != null) {
-            com.aria.stream.ui.components.AriaFloatingActionButton(
-                onClick = {
-                    sourceDownload = true
-                    sourceEpisode = downloadTarget
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .zIndex(3f)
-                    .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 84.dp)
-            ) {
-                Icon(
-                    imageVector = AriaIcons.Download,
-                    contentDescription = "تنزيل الحلقة"
-                )
-            }
-        }
     }
 
     val episode = sourceEpisode
@@ -980,7 +968,7 @@ private sealed interface ProviderState {
 }
 
 @Composable
-private fun MalSourceSheet(
+internal fun MalSourceSheet(
     anime: MalAnime,
     episode: MalEpisode,
     providers: List<ExtensionProviderInfo>,

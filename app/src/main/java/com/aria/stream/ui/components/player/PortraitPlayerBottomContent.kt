@@ -184,8 +184,14 @@ fun PortraitPlayerBottomContent(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
+            // The chip under the name carries season and episode;
+            // the name itself stays clean of the repeated suffix.
             Text(
-                text = activeTitle,
+                text = if (isTv) {
+                    activeTitle.substringBefore(" - ")
+                } else {
+                    activeTitle
+                },
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,

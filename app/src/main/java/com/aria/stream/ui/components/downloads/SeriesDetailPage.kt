@@ -17,6 +17,7 @@ import com.aria.stream.utils.formatBytes
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.aria.stream.utils.itemsByKey
 import com.aria.stream.ui.components.AriaButton
+import com.aria.stream.ui.components.AriaIcons
 import com.aria.stream.ui.components.AriaTextButton
 import com.aria.stream.ui.components.pressClickable
 import androidx.compose.runtime.saveable.Saver
@@ -161,6 +163,126 @@ fun SeriesDetailPage(
         }
     }
 
+    // A MAL entry is one part of a story, not "season 1": its name
+    // comes from the watch path, where a part may itself be split
+    // in two and is not necessarily a season number at all.
+    val malId = seriesId.removePrefix("ext_mal").toIntOrNull() ?: 0
+    var watchPathName by remember(seriesId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(malId) {
+        if (malId > 0) {
+            val order = com.aria.stream.mal.MalClient
+                .watchOrder(context, malId).getOrNull()
+            watchPathName = order?.let {
+                (it.mainLine + it.side + it.summary + it.alternative)
+                    .firstOrNull { node -> node.malId == malId }?.title
+            }
+        }
+    }
+    fun seasonLabel(season: Int): String =
+        watchPathName?.takeIf { malId > 0 } ?: "الموسم $season"
+
+    // «تنزيل باقي الحلقات» sheet state.
+    var showRestSheet by remember { mutableStateOf(false) }
+    var nextMalEpisode by remember { mutableStateOf<Int?>(null) }
+    var resolvingNext by remember { mutableStateOf(false) }
+    var nextChoices by remember {
+        mutableStateOf<Triple<List<com.aria.stream.data.model.VideoFile>, String, String>?>(null)
+    }
+    val lastDownloaded = downloadedEpisodes.maxWithOrNull(
+        compareBy({ it.season }, { it.episode })
+    )
+    val nextSeason = lastDownloaded?.season ?: 1
+    val nextEpisode = (lastDownloaded?.episode ?: 0) + 1
+    val nextScope = rememberCoroutineScope()
+
+    fun downloadNextEpisode() {
+        if (malId > 0) {
+            nextMalEpisode = nextEpisode
+            return
+        }
+        if (resolvingNext) return
+        resolvingNext = true
+        nextScope.launch {
+            try {
+                val ref = com.aria.stream.data.local.WorkRefStore
+                    .get(context, seriesId)
+                val provider = ref?.providerName
+                    ?.ifBlank { ref.lastProvider }.orEmpty()
+                val detailUrl = ref?.detailUrl.orEmpty()
+                if (provider.isBlank() || detailUrl.isBlank()) {
+                    Toast.makeText(
+                        context,
+                        "تعذر معرفة مصدر هذا العمل، افتح صفحة العمل وحمّل منها",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val manager = com.aria.stream.extensions.ExtensionHost
+                    .manager(context)
+                val detail = manager.loadDetail(provider, detailUrl)
+                    .getOrElse {
+                        Toast.makeText(
+                            context,
+                            com.aria.stream.extensions.ExtensionHost
+                                .errorMessage(it),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+                val group = ref?.group.orEmpty()
+                val pool = if (group.isNotBlank()) {
+                    detail.episodes.filter { it.group == group }
+                        .ifEmpty { detail.episodes }
+                } else {
+                    detail.episodes
+                }
+                val target = pool.firstOrNull {
+                    (it.season ?: 1) == nextSeason &&
+                        it.episode == nextEpisode
+                } ?: com.aria.stream.mal.MalMatching
+                    .pickEpisode(pool, nextEpisode)
+                    ?.takeIf { (it.season ?: nextSeason) == nextSeason }
+                if (target == null) {
+                    Toast.makeText(
+                        context,
+                        "الحلقة التالية غير متاحة بعد لدى المصدر",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val label = ref?.extensionLabel
+                    ?.takeIf { it.isNotBlank() } ?: provider
+                manager.loadLinks(provider, target.data)
+                    .onSuccess { links ->
+                        val files = links.streams.map {
+                            com.aria.stream.extensions.ExtensionHost
+                                .streamToVideoFile(it, nextSeason, nextEpisode)
+                        }.filter { it.streamType != "hls" }
+                            .sortedByDescending { it.resolution }
+                        if (files.isEmpty()) {
+                            Toast.makeText(
+                                context,
+                                "الروابط المتاحة بصيغة HLS فقط، والتنزيل لا يدعمها بعد",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            nextChoices = Triple(files, label, detail.name)
+                        }
+                    }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            com.aria.stream.extensions.ExtensionHost
+                                .errorMessage(it),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            } finally {
+                resolvingNext = false
+            }
+        }
+    }
+
     // Seasons come from the downloaded rows themselves: there is no
     // catalogue metadata behind this page any more.
     val seasons = remember(downloadedEpisodes) {
@@ -226,10 +348,13 @@ fun SeriesDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "الموسم $s",
+                                text = seasonLabel(s),
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp)
                             )
                             Text(
                                 text = "($downloadedCount)",
@@ -539,7 +664,7 @@ fun SeriesDetailPage(
                 .padding(20.dp)
         ) {
             AriaButton(
-                onClick = { onPillClick(seriesTitle, posterPath) },
+                onClick = { showRestSheet = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -554,13 +679,163 @@ fun SeriesDetailPage(
                 ) {
                     Icon(imageVector = Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                     Text(
-                        text = "تنزيل بقية حلقات المسلسل",
+                        text = "تنزيل باقي الحلقات",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = Color.White
                     )
                 }
             }
+        }
+
+        if (showRestSheet) {
+            com.aria.stream.ui.components.AriaSheet(
+                onDismissRequest = { showRestSheet = false },
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "تنزيل باقي الحلقات",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .pressClickable {
+                                showRestSheet = false
+                                downloadNextEpisode()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AriaIcons.Download,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "تنزيل الحلقة التالية ($nextEpisode)",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .pressClickable {
+                                showRestSheet = false
+                                onPillClick(seriesTitle, posterPath)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AriaIcons.Library,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "تحميل حلقات أخرى",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            }
+        }
+
+        // Next episode of a MAL work: the same source + quality
+        // flow as its detail page.
+        nextMalEpisode?.let { episodeNumber ->
+            val providers by com.aria.stream.extensions.ExtensionHost
+                .providers.collectAsStateWithLifecycle()
+            val installed by com.aria.stream.extensions.ExtensionHost
+                .installed.collectAsStateWithLifecycle()
+            com.aria.stream.ui.screens.MalSourceSheet(
+                anime = com.aria.stream.mal.MalAnime(
+                    malId = malId,
+                    title = seriesTitle,
+                    titleEnglish = null,
+                    titleJapanese = null,
+                    posterUrl = posterPath.ifBlank { null },
+                    score = null,
+                    type = "TV",
+                    episodes = null,
+                    year = null,
+                    season = null,
+                    status = null,
+                    synopsis = null
+                ),
+                episode = com.aria.stream.mal.MalEpisode(
+                    number = episodeNumber,
+                    title = null,
+                    aired = null,
+                    score = null
+                ),
+                providers = remember(providers) {
+                    com.aria.stream.mal.MalMatching.animeProviders(providers)
+                },
+                labelFor = { provider ->
+                    com.aria.stream.extensions.ExtensionHost
+                        .labelFor(provider, providers, installed)
+                },
+                onDismiss = { nextMalEpisode = null },
+                onOpenExtensions = { nextMalEpisode = null },
+                onPlay = { _, _ -> nextMalEpisode = null },
+                viewModel = viewModel,
+                directDownload = true
+            )
+        }
+
+        // Next episode of a direct extension work: quality sheet
+        // over the links its source returned.
+        nextChoices?.let { (files, label, workTitle) ->
+            com.aria.stream.ui.components.detail.DownloadQualitySheet(
+                files = files,
+                sourceLabel = label,
+                onDismiss = { nextChoices = null },
+                onPick = { file ->
+                    nextChoices = null
+                    viewModel.requestDownload(
+                        mediaId = seriesId,
+                        title = workTitle.ifBlank { seriesTitle },
+                        posterPath = posterPath,
+                        stillPath = posterPath,
+                        mediaType = "tv",
+                        season = nextSeason,
+                        episode = nextEpisode,
+                        quality = com.aria.stream.utils.QualityLabels
+                            .qualityText(file.sizeString, file.resolution)
+                            ?: "جودة غير محددة",
+                        customUrl = file.url,
+                        customHeaders = file.headers,
+                        source = com.aria.stream.extensions.ExtensionHost
+                            .downloadSourceFor(label),
+                        expectedSizeBytes = file.size
+                    )
+                    Toast.makeText(context, "بدأ التنزيل", Toast.LENGTH_SHORT)
+                        .show()
+                }
+            )
         }
 
         val deleteHaptics = rememberAriaHaptics()
@@ -594,7 +869,7 @@ fun SeriesDetailPage(
             val count = downloadedEpisodes.count { it.season == seasonNo }
             AlertDialog(
                 onDismissRequest = { showSeasonDeleteConfirm = null },
-                title = { Text("حذف جميع حلقات الموسم $seasonNo؟") },
+                title = { Text("حذف جميع حلقات ${seasonLabel(seasonNo)}؟") },
                 text = { Text("سيتم حذف ${com.aria.stream.utils.ArabicPlural.episodes(count)} بشكل دائم من التخزين.") },
                 confirmButton = {
                     AriaTextButton(
