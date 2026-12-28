@@ -563,27 +563,6 @@ fun MalDetailScreen(
                                     style = MaterialTheme.typography.titleMedium
                                         .copy(fontWeight = FontWeight.Bold)
                                 )
-                                val episodeHintPrefs = remember { com.aria.stream.utils.AriaPrefs.get(context) }
-                                var showEpisodeHint by remember { mutableStateOf(!episodeHintPrefs.getBoolean(com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS, false)) }
-                                LaunchedEffect(Unit) {
-                                    com.aria.stream.ui.components.FirstRunHintSignals.longPress.collect {
-                                        episodeHintPrefs.edit().putBoolean(com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS, true).apply()
-                                        showEpisodeHint = false
-                                    }
-                                }
-                                if (showEpisodeHint) {
-                                    Text(
-                                        text = "اضغط مطولاً على أي حلقة لعرض خياراتها",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 6.dp, bottom = 2.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 if (episodesError != null && episodesSettled) {
                                     Text(
