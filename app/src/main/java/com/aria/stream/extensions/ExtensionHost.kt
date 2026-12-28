@@ -413,8 +413,14 @@ object ExtensionHost {
                 "تحتاج هذه الإضافة إلى موارد مدمجة لا يدعمها التطبيق بعد"
             ExtensionErrorKind.InvalidPackage ->
                 "ملف الإضافة غير صالح"
-            ExtensionErrorKind.LoadFailed ->
-                "تم تنزيل الإضافة لكنها لم تعمل، فعُطّلت"
+            ExtensionErrorKind.LoadFailed -> {
+                val reason = extensionError.message?.trim()?.take(120).orEmpty()
+                if (reason.isEmpty()) {
+                    "تم تنزيل الإضافة لكنها لم تعمل، فعُطّلت"
+                } else {
+                    "تم تنزيل الإضافة لكنها لم تعمل، فعُطّلت: $reason"
+                }
+            }
             ExtensionErrorKind.ProviderFailed -> providerFailureMessage(extensionError)
             ExtensionErrorKind.NotFound ->
                 "هذه الإضافة غير متاحة حاليًا"

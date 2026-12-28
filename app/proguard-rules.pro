@@ -97,6 +97,13 @@
 -keep class com.lagradost.** { *; }
 -keep interface com.lagradost.** { *; }
 -keep class com.aria.stream.extensions.** { *; }
+# This app is an extension host: any extension is compiled against the full
+# Kotlin, kotlinx and jsoup/okhttp surface, so the host must ship it intact.
+-keep class kotlin.** { *; }
+-keep class kotlinx.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -dontwarn kotlinx.serialization.**
 -dontwarn org.jsoup.**
