@@ -138,6 +138,32 @@ fun SeriesDetailPage(
     var seasonMenuSeason by remember { mutableStateOf<Int?>(null) }
     var showSeasonDeleteConfirm by remember { mutableStateOf<Int?>(null) }
 
+    // One-time hint that an episode row has a long-press menu. It lives on this
+    // page, above the first episode, and is dismissed for good by the first long
+    // press anywhere in the app.
+    val episodeHintPrefs = remember {
+        com.aria.stream.utils.AriaPrefs.get(context)
+    }
+    var showEpisodeHint by remember {
+        mutableStateOf(
+            !episodeHintPrefs.getBoolean(
+                com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS,
+                false
+            )
+        )
+    }
+    LaunchedEffect(Unit) {
+        com.aria.stream.ui.components.FirstRunHintSignals.longPress.collect {
+            episodeHintPrefs.edit()
+                .putBoolean(
+                    com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS,
+                    true
+                )
+                .apply()
+            showEpisodeHint = false
+        }
+    }
+
     // Shared dimming alpha: header title, season chips and download button fade together during context-menu mode.
     // Tween on BOTH open and close for a smooth feel; the just-deselected (last-target) row is held at full
     // opacity via its own independent branch (see CompactEpisodeRow), eliminating the dip/flash on close.
@@ -452,6 +478,21 @@ fun SeriesDetailPage(
                             downloadedEpisodes.filter { it.season == earlier }
                                 .maxOfOrNull { it.episode } ?: 0
                         }
+                    if (showEpisodeHint) {
+                        item(key = "episode-hint") {
+                            Text(
+                                text = "اضغط مطولاً على أي حلقة لعرض خياراتها",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                     itemsByKey(listForSeason, id = { it.id }) { rawItem ->
                         Box(
                             modifier = if (rawItem.id == lastWatchedEpisodeId) {
