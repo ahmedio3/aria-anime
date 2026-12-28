@@ -5,8 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Repository input shapes and index parsing, with the real arb shapes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class RepositoryClientTest {
 
     @Test

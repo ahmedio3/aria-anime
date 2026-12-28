@@ -6,11 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** Manifest reading and the local installed-extensions record. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class ExtensionStoreLoaderTest {
 
     @get:Rule
