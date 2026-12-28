@@ -425,7 +425,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                         prefKey = com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_DOWNLOADS_ICON,
                         text = "اسحب أيقونة التنزيلات النشطة لتغيير مكانها",
                         dismissOnDrag = true,
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier.padding(bottom = 96.dp)
                     )
 
                     AriaFloatingActionButton(
