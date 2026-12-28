@@ -892,6 +892,269 @@ object MultiThreadDownloader {
         }
     }
 
+    private data class SizeProbe(val bytes: Long, val via: String)
+
+    // The same User-Agent the player sends, because that request is known to reach these CDNs.
+    private const val BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+    // Some phones stall a HEAD inside the TLS handshake, so try the ranged GET
+    // and then a plain GET before declaring the size unknown.
+    private fun probeSize(
+        downloadId: String,
+        url: String,
+        headers: Map<String, String>?
+    ): SizeProbe? {
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "HEAD"
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("User-Agent", "okhttp/4.10.0")
+                headers?.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+                val code = connection.responseCode
+                val length = connection.contentLengthLong
+                if (code in 200..299 && length > 0L) {
+                    DownloadTrace.note(downloadId, "probe head code=$code size=$length")
+                    return SizeProbe(length, "head")
+                }
+                throw IllegalStateException("code=$code length=$length")
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException &&
+                e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            DownloadTrace.note(
+                downloadId,
+                "probe head failed: ${e.javaClass.simpleName}: ${e.message}"
+            )
+        }
+
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+                connection.setRequestProperty("User-Agent", BROWSER_UA)
+                headers?.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+                connection.setRequestProperty("Range", "bytes=0-")
+                connection.connect()
+                val code = connection.responseCode
+                if (code == HttpURLConnection.HTTP_PARTIAL) {
+                    val total = contentRangeTotal(connection.getHeaderField("Content-Range"))
+                    if (total != null) {
+                        DownloadTrace.note(downloadId, "probe range-get code=$code size=$total")
+                        return SizeProbe(total, "range-get")
+                    }
+                    throw IllegalStateException("missing content-range")
+                }
+                if (code == HttpURLConnection.HTTP_OK && connection.contentLengthLong > 0L) {
+                    val length = connection.contentLengthLong
+                    DownloadTrace.note(downloadId, "probe get code=$code size=$length")
+                    return SizeProbe(length, "get")
+                }
+                throw IllegalStateException("code=$code length=${connection.contentLengthLong}")
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException &&
+                e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            DownloadTrace.note(
+                downloadId,
+                "probe range-get failed: ${e.javaClass.simpleName}: ${e.message}"
+            )
+        }
+
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+                connection.setRequestProperty("User-Agent", BROWSER_UA)
+                headers?.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+                connection.connect()
+                val code = connection.responseCode
+                val length = connection.contentLengthLong
+                if (code == HttpURLConnection.HTTP_OK && length > 0L) {
+                    DownloadTrace.note(downloadId, "probe plain-get code=$code size=$length")
+                    return SizeProbe(length, "plain-get")
+                }
+                throw IllegalStateException("code=$code length=$length")
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException &&
+                e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            DownloadTrace.note(
+                downloadId,
+                "probe plain-get failed: ${e.javaClass.simpleName}: ${e.message}"
+            )
+        }
+        return null
+    }
+
+    /**
+     * One plain request, start to finish, for servers that throttle or refuse
+     * ranged requests. The bytes already on disk are reused when the server
+     * accepts a resumed request, and skipped over when it does not.
+     */
+    private suspend fun downloadSequential(
+        downloadId: String,
+        url: String,
+        outputFile: File,
+        headers: Map<String, String>?,
+        fileSize: Long,
+        startOffset: Long,
+        onProgress: (Int, Long, Long, String) -> Unit
+    ): Boolean {
+        val progressFile = File(outputFile.parentFile, "${outputFile.name}.progress")
+        val lastTimes = mutableListOf<Long>()
+        val lastBytes = mutableListOf<Long>()
+        var currentOffset = startOffset.coerceIn(0L, fileSize)
+
+        for (attempt in 0..1) {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 20000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("User-Agent", BROWSER_UA)
+            headers?.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (currentOffset > 0L) {
+                conn.setRequestProperty("Range", "bytes=$currentOffset-")
+            }
+            var written = currentOffset
+            try {
+                conn.connect()
+                val code = conn.responseCode
+                val skip: Long
+                val writeFrom: Long
+                when {
+                    code == HttpURLConnection.HTTP_PARTIAL -> {
+                        skip = 0L
+                        writeFrom = currentOffset
+                    }
+                    code == HttpURLConnection.HTTP_OK -> {
+                        // A 200 ignores the Range header: keep the prefix already
+                        // on disk and skip the same prefix in the response body.
+                        skip = currentOffset
+                        writeFrom = currentOffset
+                    }
+                    code in 200..299 -> throw IllegalStateException(
+                        "unexpected code $code in single connection"
+                    )
+                    else -> {
+                        DownloadTrace.note(downloadId, "sequential code=$code")
+                        return false
+                    }
+                }
+                val raf = RandomAccessFile(outputFile, "rw")
+                raf.seek(writeFrom)
+                val input = conn.inputStream
+                written = writeFrom
+                var remainingSkip = skip
+                var lastSaved = writeFrom
+                val buffer = ByteArray(64 * 1024)
+                try {
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        if (!isActive(downloadId)) {
+                            try {
+                                progressFile.writeText("seq:$written")
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException &&
+                                    e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                            }
+                            return false
+                        }
+                        var dataOffset = 0
+                        var dataLength = bytesRead
+                        if (remainingSkip > 0L) {
+                            val toSkip = minOf(remainingSkip, dataLength.toLong()).toInt()
+                            remainingSkip -= toSkip
+                            dataOffset += toSkip
+                            dataLength -= toSkip
+                        }
+                        if (dataLength > 0) {
+                            raf.write(buffer, dataOffset, dataLength)
+                            written += dataLength
+                            if (written - lastSaved >= 512L * 1024L) {
+                                try {
+                                    progressFile.writeText("seq:$written")
+                                    lastSaved = written
+                                } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException &&
+                                        e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                                }
+                            }
+                            val now = System.currentTimeMillis()
+                            if (lastTimes.isEmpty() || now - lastTimes.last() >= 1000) {
+                                lastTimes.add(now)
+                                lastBytes.add(written)
+                                if (lastTimes.size > 5) {
+                                    lastTimes.removeAt(0)
+                                    lastBytes.removeAt(0)
+                                }
+                                val timeDiff = now - lastTimes.first()
+                                var speedStr = "جارٍ التنزيل"
+                                if (timeDiff > 0) {
+                                    val byteDiff = written - lastBytes.first()
+                                    val bytesPerSec = (byteDiff * 1000) / timeDiff
+                                    speedStr = if (bytesPerSec > 1024 * 1024) {
+                                        String.format("%.1f MB/s", bytesPerSec / (1024f * 1024f))
+                                    } else {
+                                        String.format("%.1f KB/s", bytesPerSec / 1024f)
+                                    }
+                                }
+                                val percent = ((written * 100L / fileSize).toInt())
+                                    .coerceIn(0, 100)
+                                onProgress(percent, written, fileSize, speedStr)
+                            }
+                        }
+                    }
+                } finally {
+                    try {
+                        input.close()
+                    } catch (caught: Exception) {
+                        if (caught is kotlinx.coroutines.CancellationException &&
+                            caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
+                    }
+                    try {
+                        raf.close()
+                    } catch (caught: Exception) {
+                        if (caught is kotlinx.coroutines.CancellationException &&
+                            caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
+                    }
+                }
+                if (written == fileSize && outputFile.length() >= fileSize) {
+                    return true
+                }
+                DownloadTrace.note(
+                    downloadId,
+                    "sequential short read at $written of $fileSize"
+                )
+                if (attempt == 1) return false
+                try {
+                    progressFile.writeText("seq:$written")
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException &&
+                        e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                }
+                currentOffset = written
+            } catch (e: java.io.IOException) {
+                DownloadTrace.note(
+                    downloadId,
+                    "sequential failed: ${e.javaClass.simpleName}: ${e.message}"
+                )
+                return false
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return false
+    }
+
     private suspend fun downloadStandardFile(
         downloadId: String,
         url: String,
@@ -901,33 +1164,23 @@ object MultiThreadDownloader {
         onProgress: (Int, Long, Long, String) -> Unit,
         onComplete: (Boolean) -> Unit
     ) {
-        // Determine file size
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.requestMethod = "HEAD"
-        connection.connectTimeout = 10000
-        connection.readTimeout = 10000
-        connection.setRequestProperty("User-Agent", "okhttp/4.10.0")
-        headers?.forEach { (k, v) -> connection.setRequestProperty(k, v) }
-        val headCode = connection.responseCode
-        // The HEAD length is the total, fixed for the whole download; the
-        // size the source declared stands in only when HEAD gives none.
-        val headLength = connection.contentLengthLong
-        val fileSize = if (headLength > 0L) headLength else expectedTotalBytes
-        connection.disconnect()
-
-        if (fileSize <= 0) {
-            DownloadTrace.note(
-                downloadId,
-                "head code=$headCode length=$fileSize host=${DownloadTrace.hostOf(url)}"
-            )
+        // Determine file size. A stalled HEAD is no longer fatal on its own:
+        // the probe also asks with a ranged GET and a plain GET, and the
+        // declared size is the last resort.
+        val probe = probeSize(downloadId, url, headers)
+            ?: expectedTotalBytes.takeIf { it > 0L }?.let { SizeProbe(it, "declared") }
+        if (probe == null) {
+            DownloadTrace.note(downloadId, "probe failed: no size, giving up")
+            DownloadTrace.fail(downloadId, "تعذّر الوصول إلى المصدر")
             CrashReporter.nonFatal(
-                IllegalStateException("no content length (code $headCode, host ${DownloadTrace.hostOf(url)})"),
+                IllegalStateException("download probe failed (host ${DownloadTrace.hostOf(url)})"),
                 "download failure | ${DownloadTrace.dump(downloadId)}"
             )
             withContext(Dispatchers.Main) { onComplete(false) }
             return
         }
-        DownloadTrace.note(downloadId, "head code=$headCode size=$fileSize")
+        val fileSize = probe.bytes
+        DownloadTrace.note(downloadId, "size=$fileSize via=${probe.via}")
 
         // Prepare file and random access bounds
         val hadContent = outputFile.exists() && outputFile.length() > 0L
@@ -955,6 +1208,39 @@ object MultiThreadDownloader {
         // Offsets from an earlier attempt only mean something when the bytes they
         // point at are still on disk.
         if (!hadContent) progressFile.delete()
+
+        // A single-connection resume stores its own "seq:" marker. Honor it
+        // before the parallel plan replaces the file with per-thread offsets.
+        if (progressFile.exists()) {
+            val firstLine = try {
+                progressFile.useLines { it.firstOrNull() }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException &&
+                    e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                null
+            }
+            val seqOffset = parseSeqProgress(firstLine)
+            if (seqOffset != null && seqOffset in 1 until fileSize) {
+                DownloadTrace.note(downloadId, "resume sequential at $seqOffset")
+                val ok = downloadSequential(
+                    downloadId = downloadId,
+                    url = url,
+                    outputFile = outputFile,
+                    headers = headers,
+                    fileSize = fileSize,
+                    startOffset = seqOffset,
+                    onProgress = onProgress
+                )
+                if (ok) {
+                    progressFile.delete()
+                    withContext(Dispatchers.Main) { onComplete(true) }
+                } else {
+                    DownloadTrace.fail(downloadId, "انقطع الاتصال بالمصدر")
+                    withContext(Dispatchers.Main) { onComplete(false) }
+                }
+                return
+            }
+        }
 
         if (progressFile.exists()) {
             try {
@@ -989,19 +1275,29 @@ object MultiThreadDownloader {
             return
         }
 
+        // A CDN that throttles concurrent ranged requests should switch this
+        // download to one connection instead of being hammered by eight parts.
+        val degrade = java.util.concurrent.atomic.AtomicBoolean(false)
+        val consecutiveTimeouts = java.util.concurrent.atomic.AtomicInteger(0)
+
         coroutineScope {
             val downloadJobs = (0 until numThreads).map { i ->
                 async(Dispatchers.IO) {
+                    var retryCount = 0
                     try {
                         val endByte = if (i == numThreads - 1) fileSize - 1 else ((i + 1) * chunkSize) - 1
                         var startByte = startOffsets[i]
 
                         if (startByte > endByte) return@async true
 
-                        var retryCount = 0
                         var success = false
-                        while (retryCount < 5 && !success && isActive) {
+                        while (retryCount < 4 && !success && isActive) {
                             try {
+                                // Once any part has degraded the download, stop this
+                                // part too instead of starting another retry.
+                                if (degrade.get()) {
+                                    throw IllegalStateException("degraded to single connection")
+                                }
                                 val chunkConnection = URL(url).openConnection() as HttpURLConnection
                                 chunkConnection.connectTimeout = 15000
                                 chunkConnection.readTimeout = 15000
@@ -1014,10 +1310,15 @@ object MultiThreadDownloader {
                                 chunkConnection.connect()
 
                                 val responseCode = chunkConnection.responseCode
+                                if (shouldDegrade(responseCode)) {
+                                    degrade.set(true)
+                                    throw IllegalStateException("throttled ($responseCode)")
+                                }
                                 // A 200 to a ranged request means the server ignored the
                                 // range and is sending the whole file: writing that at this
                                 // offset would corrupt the download.
                                 if (responseCode == HttpURLConnection.HTTP_OK && startByte > 0L) {
+                                    degrade.set(true)
                                     throw Exception("Server ignored the range request")
                                 }
                                 if (responseCode != HttpURLConnection.HTTP_PARTIAL && responseCode != HttpURLConnection.HTTP_OK) {
@@ -1109,16 +1410,30 @@ object MultiThreadDownloader {
                                     failNoSpace(downloadId, 0L, outputFile)
                                     break
                                 }
-                                CrashReporter.nonFatal(e, "multi-thread downloader")
+                                if (e is java.net.SocketTimeoutException) {
+                                    if (consecutiveTimeouts.incrementAndGet() >= 2) {
+                                        degrade.set(true)
+                                    }
+                                }
+                                DownloadTrace.note(
+                                    downloadId,
+                                    "part $i attempt ${retryCount + 1} failed: " +
+                                        "${e.javaClass.simpleName}: ${e.message}"
+                                )
+                                if (degrade.get()) break
                                 retryCount++
-                                delay((2000L * retryCount).coerceAtMost(10000L))
+                                delay(backoffMs(retryCount, kotlin.random.Random.nextLong(0L, 1000L)))
                             }
                         }
                         success
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException &&
                             e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-                        CrashReporter.nonFatal(e, "multi-thread downloader")
+                        DownloadTrace.note(
+                            downloadId,
+                            "part $i attempt ${retryCount + 1} failed: " +
+                                "${e.javaClass.simpleName}: ${e.message}"
+                        )
                         false
                     }
                 }
@@ -1132,7 +1447,28 @@ object MultiThreadDownloader {
                 progressFile.delete()
                 withContext(Dispatchers.Main) { onComplete(true) }
             } else if (isActive) {
-                withContext(Dispatchers.Main) { onComplete(false) }
+                // Ranged requests failed or were throttled; one plain stream
+                // can still finish the file from the start.
+                DownloadTrace.note(downloadId, "parallel failed -> single connection")
+                val ok = downloadSequential(
+                    downloadId = downloadId,
+                    url = url,
+                    outputFile = outputFile,
+                    headers = headers,
+                    fileSize = fileSize,
+                    startOffset = 0L,
+                    onProgress = onProgress
+                )
+                if (ok) {
+                    progressFile.delete()
+                    withContext(Dispatchers.Main) { onComplete(true) }
+                } else {
+                    DownloadTrace.fail(
+                        downloadId,
+                        if (degrade.get()) "المصدر رفض طلب التنزيل" else "انقطع الاتصال بالمصدر"
+                    )
+                    withContext(Dispatchers.Main) { onComplete(false) }
+                }
             }
         }
     }
