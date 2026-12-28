@@ -186,6 +186,7 @@ fun rememberAriaHaptics(): (AriaHaptic) -> Unit {
     val lastFiredAt = remember { longArrayOf(0L) }
     return remember(view, context, enabled) {
         { event: AriaHaptic ->
+            if (event == AriaHaptic.LongPress) FirstRunHintSignals.longPressed()
             if (enabled) {
                 val now = android.os.SystemClock.uptimeMillis()
                 if (now - lastFiredAt[0] >= 40L) {

@@ -29,13 +29,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aria.stream.utils.AriaPrefs
 import com.aria.stream.utils.PrefsKeys
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private val firstRunHintTexts = listOf(
-    "اضغط مطوّلًا على أي بطاقة لعرض خياراتها",
-    "اسحب أيقونة التنزيلات النشطة لتغيير مكانها",
-    "اضغط مطوّلًا على زر الإعجاب لعرض من أعجبهم",
-    "اضغط مطوّلًا على أيقونة الحفظ لاختيار حالة المشاهدة"
+private enum class FirstRunHintKind { LONG_PRESS, DRAG }
+
+private data class FirstRunHint(val kind: FirstRunHintKind, val text: String)
+
+private val firstRunHints = listOf(
+    FirstRunHint(FirstRunHintKind.LONG_PRESS, "اضغط مطوّلًا على أي بطاقة لعرض خياراتها"),
+    FirstRunHint(FirstRunHintKind.DRAG, "اسحب أيقونة التنزيلات النشطة لتغيير مكانها"),
+    FirstRunHint(FirstRunHintKind.LONG_PRESS, "اضغط مطوّلًا على زر الإعجاب لعرض من أعجبهم"),
+    FirstRunHint(FirstRunHintKind.LONG_PRESS, "اضغط مطوّلًا على أيقونة الحفظ لاختيار حالة المشاهدة")
 )
 
 @Composable
@@ -60,6 +66,34 @@ fun FirstRunHints(modifier: Modifier = Modifier) {
         done = true
     }
 
+    val advance = {
+        if (index < firstRunHints.lastIndex) {
+            index++
+        } else {
+            finish()
+        }
+    }
+
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
+        coroutineScope {
+            launch {
+                FirstRunHintSignals.longPress.collect {
+                    if (firstRunHints[index].kind == FirstRunHintKind.LONG_PRESS) {
+                        advance()
+                    }
+                }
+            }
+            launch {
+                FirstRunHintSignals.downloadsIconDragged.collect {
+                    if (firstRunHints[index].kind == FirstRunHintKind.DRAG) {
+                        advance()
+                    }
+                }
+            }
+        }
+    }
+
     AnimatedVisibility(
         visible = visible,
         modifier = modifier
@@ -78,18 +112,14 @@ fun FirstRunHints(modifier: Modifier = Modifier) {
                     borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 )
                 .pressClickable(tier = PressTier.Large) {
-                    if (index < firstRunHintTexts.lastIndex) {
-                        index++
-                    } else {
-                        finish()
-                    }
+                    advance()
                 }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = firstRunHintTexts[index],
+                text = firstRunHints[index].text,
                 modifier = Modifier.weight(1f, fill = false),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onBackground

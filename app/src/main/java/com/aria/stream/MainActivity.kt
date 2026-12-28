@@ -397,14 +397,13 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     .filter {
                         it.status == "downloading" || it.status == "paused" || it.status == "queued"
                     }
-                // The active-downloads icon stays above everything,
-                // in search and in the player too; only the landscape
-                // player hides it. It opens the active-downloads
-                // sheet even when nothing is downloading yet.
+                // The active-downloads icon appears only while a download is
+                // downloading, queued or paused, everywhere in the app except
+                // the landscape player.
                 val isLandscapePlayer = isPlayerRoute &&
                     LocalConfiguration.current.orientation ==
                         android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                if (showDownloadFab && !isLandscapePlayer) {
+                if (showDownloadFab && !isLandscapePlayer && activeDownloads.isNotEmpty()) {
                     val config = LocalConfiguration.current
                     val screenWidthDp = config.screenWidthDp.toFloat()
                     val screenHeightDp = config.screenHeightDp.toFloat()
@@ -439,6 +438,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                                             .putFloat(PrefsKeys.FAB_X, fabOffsetX)
                                             .putFloat(PrefsKeys.FAB_Y, fabOffsetY)
                                             .apply()
+                                        com.aria.stream.ui.components.FirstRunHintSignals.downloadsIconDragged()
                                     }
                                 ) { change, dragAmount ->
                                     change.consume()
