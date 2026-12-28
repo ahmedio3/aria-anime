@@ -335,27 +335,34 @@ object SocialRepository {
 
     // -------------------------------------------------------------- top liked
 
+    /** Most liked MAL works only, highest like count first. */
     suspend fun loadTopLiked(limit: Long = 30): List<TopLikedShow> {
         // Only shows that still have a like. A row whose count dropped to zero is
         // not a "most liked" show, and without this filter old zero rows would
         // keep a place in the list forever.
+        // Read more than needed because TMDB-era and extension rows are mixed in
+        // with MAL rows; the wider read keeps 30 MAL rows after filtering.
         val snapshot = db.collection(SHOWS)
             .whereGreaterThan("likeCount", 0L)
             .orderBy("likeCount", Query.Direction.DESCENDING)
-            .limit(limit)
+            .limit((limit * 4).coerceAtMost(120))
             .get()
             .await()
-        return snapshot.documents.mapNotNull { doc ->
-            val title = doc.getString("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TopLikedShow(
-                mediaKey = doc.id,
-                workId = doc.getString("tmdbId") ?: return@mapNotNull null,
-                mediaType = doc.getString("mediaType") ?: "movie",
-                title = title,
-                posterPath = doc.getString("posterPath"),
-                likeCount = (doc.getLong("likeCount") ?: 0L).toInt()
-            )
-        }
+        val malKey = Regex("^(tv|movie)_mal[0-9]+$")
+        return snapshot.documents
+            .filter { malKey.matches(it.id) }
+            .mapNotNull { doc ->
+                val title = doc.getString("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                TopLikedShow(
+                    mediaKey = doc.id,
+                    workId = doc.getString("tmdbId") ?: return@mapNotNull null,
+                    mediaType = doc.getString("mediaType") ?: "movie",
+                    title = title,
+                    posterPath = doc.getString("posterPath"),
+                    likeCount = (doc.getLong("likeCount") ?: 0L).toInt()
+                )
+            }
+            .take(limit.toInt())
     }
 
     // ------------------------------------------------------------- watch stats

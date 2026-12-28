@@ -82,7 +82,6 @@ fun SettingsScreen(
     onNavigateToHistory: () -> Unit = {},
     onNavigateToStats: () -> Unit = {},
     onNavigateToExtensions: () -> Unit = {},
-    onNavigateToExtensionsHome: () -> Unit = {},
     onNavigateToPlaybackDownloads: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -190,7 +189,6 @@ fun SettingsScreen(
                 icon = AriaIcons.History,
                 iconBackground = PalettePrimary,
                 title = "السجل",
-                subtitle = "ما شاهدته وما أعجبك",
                 onClick = onNavigateToHistory
             )
             SettingsDivider()
@@ -198,7 +196,6 @@ fun SettingsScreen(
                 icon = AriaIcons.TrendingUp,
                 iconBackground = PaletteSuccess,
                 title = "إحصائياتي",
-                subtitle = "وقت المشاهدة والحلقات والأعمال",
                 onClick = onNavigateToStats
             )
             SettingsDivider()
@@ -206,7 +203,6 @@ fun SettingsScreen(
                 icon = AriaIcons.Star,
                 iconBackground = PaletteMutedRed,
                 title = "الأكثر إعجابًا",
-                subtitle = "من كل الحسابات",
                 onClick = onNavigateToTopLiked
             )
         }
@@ -221,7 +217,6 @@ fun SettingsScreen(
                 icon = Icons.Default.PlayCircle,
                 iconBackground = PaletteTertiary,
                 title = "إعدادات البث والتنزيل",
-                subtitle = "السرعة والجودة والتخطي والتنزيل والتخزين",
                 onClick = onNavigateToPlaybackDownloads
             )
         }
@@ -237,7 +232,7 @@ fun SettingsScreen(
             SettingsRow(
                 icon = Icons.Default.Extension,
                 iconBackground = PaletteTertiary,
-                title = "إضافات CloudStream",
+                title = "الإضافات",
                 subtitle = when {
                     installedExtensions.isEmpty() ->
                         "مستودعات وإضافات خارجية، ولكل إضافة بحثها المستقل"
@@ -252,14 +247,6 @@ fun SettingsScreen(
                         "، كلها معطّلة"
                 },
                 onClick = onNavigateToExtensions
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = Icons.Default.Extension,
-                iconBackground = PalettePrimary,
-                title = "عروض الإضافات",
-                subtitle = "أبرز عروض كل إضافة مثبتة، مع عرض الكل لكل إضافة",
-                onClick = onNavigateToExtensionsHome
             )
         }
 
@@ -286,7 +273,6 @@ fun SettingsScreen(
                 icon = Icons.Default.Vibration,
                 iconBackground = PaletteSecondary,
                 title = "الاهتزاز اللمسي",
-                subtitle = "اهتزاز خفيف عند الضغط المطوّل وتبديل الأقسام",
                 onClick = {
                     val next = !hapticsEnabled
                     prefs.edit().putBoolean(PrefsKeys.HAPTICS_ENABLED, next).apply()
@@ -322,7 +308,6 @@ fun SettingsScreen(
                 icon = AriaIcons.PlayCircle,
                 iconBackground = PaletteSecondary,
                 title = "متابعة المشاهدة",
-                subtitle = "صف يعرض ما توقفت عنده",
                 onClick = { viewModel.setShowContinueWatching(!showContinueWatching) },
                 trailing = {
                     AriaSwitch(
@@ -336,7 +321,6 @@ fun SettingsScreen(
                 icon = AriaIcons.Bookmark,
                 iconBackground = PaletteAppleBlue,
                 title = "قائمتي",
-                subtitle = "صف يعرض المحفوظات",
                 onClick = { viewModel.setShowMyList(!showMyList) },
                 trailing = {
                     AriaSwitch(

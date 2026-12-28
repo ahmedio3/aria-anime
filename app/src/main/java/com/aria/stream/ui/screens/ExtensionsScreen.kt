@@ -257,7 +257,7 @@ fun ExtensionsScreen(onBackClick: () -> Unit) {
         ) {
             item(key = "intro") {
                 Text(
-                    text = "إضافات CloudStream الجاهزة تعمل داخل التطبيق. " +
+                    text = "الإضافات الجاهزة تعمل داخل التطبيق. " +
                         "لكل إضافة بحثها المستقل من منتقي البحث، ولا يوجد تبديل تلقائي بين المصادر.",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

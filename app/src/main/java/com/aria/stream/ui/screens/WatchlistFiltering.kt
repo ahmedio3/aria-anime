@@ -50,19 +50,16 @@ fun normalizeWatchlistSearch(text: String): String = text.lowercase()
     .replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي')
     .trim()
 
-/** The titles [query], [status] and [type] leave, in [sort] order. */
+/** The titles [status] and [type] leave, in [sort] order. */
 fun filterWatchlist(
     items: List<WatchlistEntity>,
-    query: String,
     status: String,
     type: String,
     sort: WatchlistSort
 ): List<WatchlistEntity> {
-    val needle = normalizeWatchlistSearch(query)
     val filtered = items.filter { item ->
         (status == WatchlistFilter.ALL || item.status == status) &&
-            (type == WatchlistFilter.TYPE_ALL || item.mediaType == type) &&
-            (needle.isEmpty() || normalizeWatchlistSearch(item.title).contains(needle))
+            (type == WatchlistFilter.TYPE_ALL || item.mediaType == type)
     }
     return when (sort) {
         WatchlistSort.NEWEST -> filtered.sortedByDescending { it.addedAt }

@@ -19,7 +19,6 @@ object PrefsKeys {
     const val FILE_PLAYER = "player_prefs"
     const val FILE_QUALITY = "quality_prefs"
     const val FILE_SERIES_SEASON = "series_season_prefs"
-    const val FILE_LOCAL_VIDEOS = "local_videos"
 
     // Keys in FILE_MAIN.
     const val LEGACY_COPIED = "legacy_prefs_copied"
@@ -32,6 +31,7 @@ object PrefsKeys {
     const val DEFAULT_WATCH_STATUS = "default_watch_status"
     const val HOME_SHOW_CONTINUE = "home_show_continue"
     const val HOME_SHOW_MY_LIST = "home_show_mylist"
+    const val FIRST_RUN_HINTS_DONE = "first_run_hints_done"
     const val SEARCH_QUERY = "search_query"
     const val SEARCH_MODE = "search_mode"
     // Set once the user accepted the extension trust warning (external
@@ -77,10 +77,6 @@ object PrefsKeys {
     const val ROOM_MIGRATED_CONTINUE = "room_migrated_continue_watching_v1"
     const val ROOM_MIGRATED_POSITIONS = "room_migrated_playback_positions_v1"
     const val ROOM_MIGRATED_STATS = "room_migrated_watch_stats_v1"
-
-    // Keys in FILE_LOCAL_VIDEOS.
-    const val PICKED_FILES = "picked_files"
-    const val PLAYLISTS = "playlists"
 
     // Keys that embed an id, exactly as earlier builds formed them.
     fun likesMigrated(uid: String): String = "likes_migrated_$uid"

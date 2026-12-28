@@ -293,7 +293,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                         currentRoute?.startsWith("mal_watch_order") == true ||
                         currentRoute == "settings-playback-downloads" ||
                         currentRoute == "extensions" ||
-                        currentRoute == "extensions-home" ||
                         currentRoute?.startsWith("ext_browse") == true ||
                         currentRoute?.startsWith("image_viewer") == true ||
                         currentRoute?.startsWith("player") == true ||
@@ -600,9 +599,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     onNavigateToHistory = { navController.navigate("history") },
                     onNavigateToStats = { navController.navigate("stats") },
                     onNavigateToExtensions = { navController.navigate("extensions") },
-                    onNavigateToExtensionsHome = {
-                        navController.navigate("extensions-home")
-                    },
                     onNavigateToPlaybackDownloads = {
                         navController.navigate("settings-playback-downloads")
                     }
@@ -619,26 +615,6 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
             composable("extensions") {
                 ExtensionsScreen(
                     onBackClick = { navController.popBackStack() }
-                )
-            }
-
-            // The extensions section: their main-page rails live here,
-            // reached from Settings only. Home stays MAL only,
-            // and the bottom bar carries no extensions tab.
-            composable("extensions-home") {
-                ExtensionsHomeScreen(
-                    viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() },
-                    onOpenWork = { parentId, type, workTitle, poster ->
-                        openWork(parentId, type, workTitle, poster)
-                    },
-                    onSeeAll = { provider, label ->
-                        navController.navigate(
-                            "ext_browse?provider=${Uri.encode(provider)}" +
-                                "&label=${Uri.encode(label)}"
-                        )
-                    },
-                    onOpenManagement = { navController.navigate("extensions") }
                 )
             }
 

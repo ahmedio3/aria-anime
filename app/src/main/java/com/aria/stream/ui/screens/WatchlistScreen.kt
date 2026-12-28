@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,9 +45,9 @@ import com.aria.stream.ui.components.navigation.FloatingControlsHeight
 import com.aria.stream.ui.components.navigation.FloatingScreenControls
 
 /**
- * "قائمتي", manageable (1.4.3): search inside the list, filter by status
- * (with a counter on each) and by type, sort it, and change a title's
- * status from its badge without opening its page.
+ * "قائمتي", manageable (1.4.3): filter by status (with a counter on each)
+ * and by type, sort it, and change a title's status from its badge without
+ * opening its page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,7 +67,6 @@ fun WatchlistScreen(
     val snackbarScope = rememberCoroutineScope()
     val settledEmpty = rememberSettledEmpty(items.isEmpty())
 
-    var query by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf(WatchlistFilter.ALL) }
     var typeFilter by rememberSaveable { mutableStateOf(WatchlistFilter.TYPE_ALL) }
     var sortName by rememberSaveable { mutableStateOf(WatchlistSort.NEWEST.name) }
@@ -90,8 +88,8 @@ fun WatchlistScreen(
     }
 
     val counts = remember(items) { watchlistStatusCounts(items) }
-    val visible = remember(items, query, statusFilter, typeFilter, sort) {
-        filterWatchlist(items, query, statusFilter, typeFilter, sort)
+    val visible = remember(items, statusFilter, typeFilter, sort) {
+        filterWatchlist(items, statusFilter, typeFilter, sort)
     }
 
     Box(
@@ -144,45 +142,6 @@ fun WatchlistScreen(
                     }
                 }
             } else {
-                // Search inside the list.
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("ابحث في قائمتك") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
-                        )
-                    },
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .pressClickable { query = "" },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = AriaIcons.Close,
-                                    contentDescription = "مسح البحث",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-
                 // Status filter, each chip carrying its counter.
                 Row(
                     modifier = Modifier
@@ -296,7 +255,6 @@ fun WatchlistScreen(
                                 modifier = Modifier
                                     .heightIn(min = 44.dp)
                                     .pressClickable {
-                                        query = ""
                                         statusFilter = WatchlistFilter.ALL
                                         typeFilter = WatchlistFilter.TYPE_ALL
                                     }

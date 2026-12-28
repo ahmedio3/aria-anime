@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,18 +13,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,12 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aria.stream.data.local.RecentViewedItem
 import com.aria.stream.data.local.WatchlistEntity
 import com.aria.stream.extensions.ExtensionHost
-import com.aria.stream.extensions.ExtensionProviderInfo
 import com.aria.stream.extensions.ExtensionSearchItem
 import com.aria.stream.extensions.MainPageSection
-import com.aria.stream.ui.components.AriaChip
 import com.aria.stream.ui.components.AriaOutlinedButton
-import com.aria.stream.ui.components.AriaTextButton
 import com.aria.stream.ui.components.PosterCard
 import com.aria.stream.ui.components.PosterLabelBadge
 import com.aria.stream.ui.components.SkeletonBlock
@@ -67,302 +60,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-
-/** One extension's first main-page section, as a rail in the section. */
-private data class ExtensionRail(
-    val provider: ExtensionProviderInfo,
-    val label: String,
-    val sectionName: String,
-    val horizontalImages: Boolean,
-    val items: List<ExtensionSearchItem>,
-)
-
-/**
- * The extensions section: every enabled extension that declares a
- * main page gets its rail here, with «عرض الكل» opening its full
- * browse page. Home stays MAL only. The grid/wide choice
- * is the shared one search uses.
- */
-@Composable
-fun ExtensionsHomeScreen(
-    viewModel: MovieViewModel,
-    onBackClick: () -> Unit,
-    onOpenWork: (
-        parentId: String,
-        mediaType: String,
-        title: String,
-        poster: String,
-    ) -> Unit,
-    onSeeAll: (providerName: String, label: String) -> Unit,
-    onOpenManagement: () -> Unit,
-) {
-    val context = LocalContext.current
-    val providers by ExtensionHost.providers.collectAsStateWithLifecycle()
-    val installed by ExtensionHost.installed.collectAsStateWithLifecycle()
-    val loadFinished by ExtensionHost.loadFinished.collectAsStateWithLifecycle()
-    val watchlistItems by viewModel.watchlist.collectAsStateWithLifecycle()
-    val (wide, setWide) = rememberWideListMode()
-
-    val mainPageProviders = remember(providers) {
-        providers.filter { it.hasMainPage && it.mainPage.isNotEmpty() }
-    }
-    // One slot per provider, in provider order: a rail appears the
-    // moment its own extension answers instead of waiting for the
-    // slowest one, and the order never shuffles under the reader.
-    var railSlots by remember {
-        mutableStateOf<List<ExtensionRail?>>(emptyList())
-    }
-    var railsSettled by remember { mutableStateOf(false) }
-    var railsRetry by remember { mutableIntStateOf(0) }
-    val providersKey = mainPageProviders.joinToString(",") { it.providerName }
-    LaunchedEffect(providersKey, railsRetry) {
-        if (mainPageProviders.isEmpty()) {
-            railSlots = emptyList()
-            railsSettled = true
-            return@LaunchedEffect
-        }
-        railsSettled = false
-        railSlots = List(mainPageProviders.size) { null }
-        val manager = ExtensionHost.manager(context)
-        coroutineScope {
-            mainPageProviders.mapIndexed { index, provider ->
-                launch {
-                    val result = withTimeoutOrNull(20_000L) {
-                        manager.getMainPage(provider.providerName, provider.mainPage.first())
-                    }?.getOrNull()
-                    val section = result?.sections
-                        ?.firstOrNull { it.items.isNotEmpty() }
-                        ?: return@launch
-                    val rail = ExtensionRail(
-                        provider = provider,
-                        label = ExtensionHost.labelFor(provider, providers, installed),
-                        sectionName = section.name,
-                        horizontalImages = section.horizontalImages,
-                        items = section.items.take(20),
-                    )
-                    railSlots = railSlots.mapIndexed { slot, existing ->
-                        if (slot == index) rail else existing
-                    }
-                }
-            }.joinAll()
-        }
-        railsSettled = true
-    }
-    val rails = railSlots.filterNotNull()
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(
-                top = FloatingControlsHeight + 8.dp,
-                bottom = 110.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (mainPageProviders.isNotEmpty()) {
-                item(key = "extension-chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        itemsByKey(mainPageProviders, id = { it.providerName }) { provider ->
-                            val label = ExtensionHost.labelFor(provider, providers, installed)
-                            AriaChip(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                onClick = { onSeeAll(provider.providerName, label) }
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(
-                                        horizontal = 14.dp, vertical = 6.dp
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-            }
-
-            when {
-                rails.isNotEmpty() -> {
-                    rails.forEach { rail ->
-                        item(key = "rail-${rail.provider.providerName}") {
-                            key(rail.provider.providerName) {
-                                Column {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (rail.sectionName.isBlank()) {
-                                                rail.label
-                                            } else {
-                                                "${rail.label} • ${rail.sectionName}"
-                                            },
-                                            style = MaterialTheme.typography.titleMedium
-                                                .copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        AriaTextButton(
-                                            onClick = {
-                                                onSeeAll(rail.provider.providerName, rail.label)
-                                            }
-                                        ) {
-                                            Text(
-                                                "عرض الكل",
-                                                style = MaterialTheme.typography.labelMedium
-                                            )
-                                        }
-                                    }
-                                    if (wide) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            rail.items.take(5).forEach { item ->
-                                                key(item.url) {
-                                                    ExtensionWideRow(
-                                                        item = item,
-                                                        providerName = rail.provider.providerName,
-                                                        label = rail.label,
-                                                        horizontalImages = rail.horizontalImages,
-                                                        viewModel = viewModel,
-                                                        watchlistItems = watchlistItems,
-                                                        onOpenWork = onOpenWork
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        LazyRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(horizontal = 20.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            itemsByKey(rail.items, id = { it.url }) { item ->
-                                                ExtensionPosterCard(
-                                                    item = item,
-                                                    providerName = rail.provider.providerName,
-                                                    label = rail.label,
-                                                    horizontalImages = rail.horizontalImages,
-                                                    viewModel = viewModel,
-                                                    watchlistItems = watchlistItems,
-                                                    onOpenWork = onOpenWork,
-                                                    railCard = true
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(20.dp))
-                                }
-                            }
-                        }
-                    }
-                    if (!railsSettled) {
-                        item(key = "rails-loading-more") {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                SkeletonBlock(height = 24.dp, cornerRadius = 6.dp)
-                                SkeletonBlock(height = 175.dp, cornerRadius = 16.dp)
-                            }
-                        }
-                    }
-                }
-                !loadFinished || !railsSettled -> {
-                    item(key = "rails-loading") {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            repeat(2) {
-                                SkeletonBlock(height = 24.dp, cornerRadius = 6.dp)
-                                SkeletonBlock(height = 175.dp, cornerRadius = 16.dp)
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    item(key = "rails-empty") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp, vertical = 48.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = if (installed.isEmpty()) {
-                                    "لا توجد إضافات مثبتة بعد"
-                                } else {
-                                    "لا توجد عروض من الإضافات الآن"
-                                },
-                                style = MaterialTheme.typography.titleMedium
-                                    .copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "ثبّت إضافة من إدارة الإضافات، وستظهر عروضها هنا " +
-                                    "في قسمها الخاص بدل الصفحة الرئيسية.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                                    .copy(alpha = 0.65f),
-                                textAlign = TextAlign.Center
-                            )
-                            if (mainPageProviders.isNotEmpty()) {
-                                // Providers exist but every rail came
-                                // back empty or failed: another try,
-                                // not only the management page.
-                                AriaOutlinedButton(
-                                    onClick = { railsRetry++ },
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text("إعادة المحاولة")
-                                }
-                            }
-                            AriaOutlinedButton(
-                                onClick = onOpenManagement,
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Text("إدارة الإضافات")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        FloatingScreenControls(title = "الإضافات", onBack = onBackClick) {
-            Spacer(modifier = Modifier.weight(1f))
-            WideListModeToggle(wide = wide, onChange = setWide)
-        }
-    }
-}
 
 /**
  * One declared main-page section on the browse page, with its pages.
