@@ -147,7 +147,7 @@ fun SeriesDetailPage(
     var showEpisodeHint by remember {
         mutableStateOf(
             !episodeHintPrefs.getBoolean(
-                com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS,
+                com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_DOWNLOADED_SERIES_LONG_PRESS,
                 false
             )
         )
@@ -156,7 +156,7 @@ fun SeriesDetailPage(
         com.aria.stream.ui.components.FirstRunHintSignals.longPress.collect {
             episodeHintPrefs.edit()
                 .putBoolean(
-                    com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_EPISODE_LONG_PRESS,
+                    com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_DOWNLOADED_SERIES_LONG_PRESS,
                     true
                 )
                 .apply()
