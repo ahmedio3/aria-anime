@@ -682,7 +682,7 @@ fun SeriesDetailPage(
                         text = "تنزيل باقي الحلقات",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
@@ -727,7 +727,7 @@ fun SeriesDetailPage(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "تنزيل الحلقة التالية ($nextEpisode)",
+                            text = "تنزيل الحلقة التالية (الحلقة $nextEpisode)",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onBackground
@@ -819,7 +819,9 @@ fun SeriesDetailPage(
                         mediaId = seriesId,
                         title = workTitle.ifBlank { seriesTitle },
                         posterPath = posterPath,
-                        stillPath = posterPath,
+                        stillPath = downloadedEpisodes.firstOrNull {
+                            it.episode == nextEpisode && it.stillPath.isNotBlank()
+                        }?.stillPath ?: posterPath,
                         mediaType = "tv",
                         season = nextSeason,
                         episode = nextEpisode,

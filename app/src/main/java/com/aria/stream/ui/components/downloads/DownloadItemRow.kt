@@ -53,7 +53,8 @@ import kotlinx.coroutines.withContext
 fun DownloadItemRow(
     item: DownloadEntity,
     viewModel: MovieViewModel,
-    onPlayClick: (String?) -> Unit
+    onPlayClick: (String?) -> Unit,
+    showSourceTag: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val isCompleted = item.status == "completed"
@@ -168,7 +169,9 @@ fun DownloadItemRow(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    sourceTagLabel(item.source)?.let { SourceTag(it) }
+                    if (showSourceTag) {
+                        sourceTagLabel(item.source)?.let { SourceTag(it) }
+                    }
                 }
             } else {
                 // For movies: show the movie title
@@ -202,7 +205,9 @@ fun DownloadItemRow(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    sourceTagLabel(item.source)?.let { SourceTag(it) }
+                    if (showSourceTag) {
+                        sourceTagLabel(item.source)?.let { SourceTag(it) }
+                    }
                 }
             }
 

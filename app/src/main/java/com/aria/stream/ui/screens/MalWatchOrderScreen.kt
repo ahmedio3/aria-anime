@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +46,7 @@ import com.aria.stream.mal.MalRelatedNode
 import com.aria.stream.mal.MalWatchOrder
 import com.aria.stream.mal.MalWatchOrderBuilder
 import com.aria.stream.ui.components.AriaIcons
+import com.aria.stream.ui.components.AriaOutlinedButton
 import com.aria.stream.ui.components.SharedAsyncImage
 import com.aria.stream.ui.components.SkeletonBlock
 import com.aria.stream.ui.components.detail.ErrorContent
@@ -74,6 +76,7 @@ fun MalWatchOrderScreen(
      */
     downloadedCounts: Map<Int, Int>? = null,
     onOpenDownloaded: (malId: Int) -> Unit = {},
+    onOpenFullOrder: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var order by remember(malId) { mutableStateOf<MalWatchOrder?>(null) }
@@ -131,6 +134,21 @@ fun MalWatchOrderScreen(
                             color = MaterialTheme.colorScheme.onBackground
                                 .copy(alpha = 0.65f),
                         )
+                        if (downloadedCounts != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            AriaOutlinedButton(
+                                onClick = onOpenFullOrder,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                            ) {
+                                Text(
+                                    text = "عرض جميع الأجزاء",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(20.dp))
                     }
                     if (downloadedCounts != null) {
@@ -205,11 +223,10 @@ fun MalWatchOrderScreen(
                                     EntryRow(
                                         entry = node,
                                         isCurrent = false,
-                                        badge = "تم تنزيل " +
-                                            ArabicPlural.episodes(
-                                                downloadedCounts[node.malId]
-                                                    ?: 0
-                                            ),
+                                        badge = null,
+                                        badgeIcon = AriaIcons.Download,
+                                        badgeIconContentDescription =
+                                            "تم تنزيل حلقة",
                                         onOpenMal = { id, _, _ ->
                                             onOpenDownloaded(id)
                                         },
@@ -548,6 +565,8 @@ private fun EntryRow(
     entry: MalRelatedNode,
     isCurrent: Boolean,
     badge: String?,
+    badgeIcon: ImageVector? = null,
+    badgeIconContentDescription: String? = null,
     onOpenMal: (Int, String, String) -> Unit,
 ) {
     Row(
@@ -604,7 +623,7 @@ private fun EntryRow(
                 )
             }
         }
-        if (badge != null) {
+        if (badge != null || badgeIcon != null) {
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
@@ -614,17 +633,32 @@ private fun EntryRow(
                         else MaterialTheme.colorScheme.surfaceVariant
                     )
                     .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = badge,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onBackground
-                    },
-                )
+                if (badgeIcon != null) {
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = badgeIconContentDescription,
+                        tint = if (isCurrent) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                                .copy(alpha = 0.65f)
+                        },
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else if (badge != null) {
+                    Text(
+                        text = badge,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
+                    )
+                }
             }
         }
     }

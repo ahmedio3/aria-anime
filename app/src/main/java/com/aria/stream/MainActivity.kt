@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -74,6 +75,7 @@ import androidx.activity.compose.BackHandler
 import com.aria.stream.data.local.DownloadEntity
 import com.aria.stream.ui.screens.*
 import com.aria.stream.ui.components.AriaIcons
+import com.aria.stream.ui.components.pressClickable
 import com.aria.stream.ui.components.downloads.DownloadItemRow
 import com.aria.stream.ui.components.downloads.SeriesDetailPage
 import com.aria.stream.ui.components.navigation.FloatingBottomNavBar
@@ -291,7 +293,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
     val isDetailRoute = currentRoute?.startsWith("ext_details") == true ||
                         currentRoute?.startsWith("mal_details") == true ||
                         currentRoute?.startsWith("mal_watch_order") == true ||
-                        currentRoute == "settings-playback-downloads" ||
+                        currentRoute?.startsWith("settings-playback-downloads") == true ||
                         currentRoute == "extensions" ||
                         currentRoute?.startsWith("ext_browse") == true ||
                         currentRoute?.startsWith("image_viewer") == true ||
@@ -356,6 +358,10 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
             ActiveDownloadsSheet(
                 viewModel = movieViewModel,
                 onDismiss = { showActiveDownloadsSheet = false },
+                onCustomize = {
+                    showActiveDownloadsSheet = false
+                    navController.navigate("settings-playback-downloads?highlight=fab")
+                },
                 onPlay = { item ->
                     val encodedId = Uri.encode(item.id)
                     val encodedTitle = Uri.encode(item.title)
@@ -415,6 +421,13 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                         else progresses.average().toFloat() / 100f
                     }
                     
+                    com.aria.stream.ui.components.ContextHint(
+                        prefKey = com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_DOWNLOADS_ICON,
+                        text = "اسحب أيقونة التنزيلات النشطة لتغيير مكانها",
+                        dismissOnDrag = true,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+
                     AriaFloatingActionButton(
                         onClick = { showActiveDownloadsSheet = true },
                         shape = CircleShape,
@@ -612,10 +625,19 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                 )
             }
 
-            composable("settings-playback-downloads") {
+            composable(
+                route = "settings-playback-downloads?highlight={highlight}",
+                arguments = listOf(
+                    navArgument("highlight") {
+                        type = NavType.StringType; defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
                 PlaybackDownloadSettingsScreen(
                     viewModel = movieViewModel,
-                    onBackClick = { navController.popBackStack() }
+                    onBackClick = { navController.popBackStack() },
+                    highlight = backStackEntry.arguments
+                        ?.getString("highlight") ?: ""
                 )
             }
 
@@ -771,6 +793,9 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
                     downloadedCounts = downloadedCounts,
                     onOpenDownloaded = { id ->
                         navController.navigate("series_downloads/ext_mal$id")
+                    },
+                    onOpenFullOrder = {
+                        navController.navigate("mal_watch_order/$familyMalId")
                     }
                 )
             }
@@ -975,6 +1000,7 @@ fun MainAppContainer(deepLinkState: androidx.compose.runtime.MutableState<String
 private fun ActiveDownloadsSheet(
     viewModel: MovieViewModel,
     onDismiss: () -> Unit,
+    onCustomize: () -> Unit,
     onPlay: (DownloadEntity) -> Unit
 ) {
     val activeDownloads = viewModel.downloads.collectAsStateWithLifecycle().value.filter {
@@ -989,12 +1015,35 @@ private fun ActiveDownloadsSheet(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                "التنزيلات النشطة",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "التنزيلات النشطة",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .pressClickable(onClick = onCustomize)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "تخصيص",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
             if (activeDownloads.isEmpty()) {
                 Text(
                     "لا توجد تنزيلات نشطة حاليًا",
@@ -1010,7 +1059,8 @@ private fun ActiveDownloadsSheet(
                         DownloadItemRow(
                             item = item,
                             viewModel = viewModel,
-                            onPlayClick = { onPlay(item) }
+                            onPlayClick = { onPlay(item) },
+                            showSourceTag = false
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                     }

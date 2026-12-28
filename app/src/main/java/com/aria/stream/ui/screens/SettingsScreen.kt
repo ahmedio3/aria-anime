@@ -9,6 +9,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aria.stream.utils.authMessageFor
 import com.google.firebase.auth.FirebaseAuthException
 import com.aria.stream.ui.components.AriaIcons
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.luminance
 import com.aria.stream.ui.viewmodel.MovieViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.aria.stream.ui.components.AppVersionLabel
 import com.aria.stream.ui.components.AriaButton
@@ -377,6 +380,7 @@ fun SettingsScreen(
 fun PlaybackDownloadSettingsScreen(
     viewModel: MovieViewModel,
     onBackClick: () -> Unit,
+    highlight: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -384,6 +388,16 @@ fun PlaybackDownloadSettingsScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var qualitySheetSource by remember { mutableStateOf<String?>(null) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
+    val fabHighlight = remember {
+        Animatable(if (highlight == "fab") 1f else 0f)
+    }
+    LaunchedEffect(highlight) {
+        if (highlight == "fab") {
+            fabHighlight.snapTo(1f)
+            delay(4000)
+            fabHighlight.animateTo(0f, animationSpec = tween(durationMillis = 600))
+        }
+    }
     val downloadList by viewModel.downloads.collectAsStateWithLifecycle()
     val runningDownloads = downloadList.count { it.status == "downloading" || it.status == "queued" }
     val pausedDownloads = downloadList.count { it.status == "paused" }
@@ -535,6 +549,17 @@ fun PlaybackDownloadSettingsScreen(
                 icon = AriaIcons.Download,
                 iconBackground = PaletteSuccess,
                 title = "أيقونة التنزيلات النشطة",
+                modifier = if (highlight == "fab") {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            MaterialTheme.colorScheme.primary.copy(
+                                alpha = 0.12f * fabHighlight.value
+                            )
+                        )
+                } else {
+                    Modifier
+                },
                 subtitle = when {
                     runningDownloads > 0 && pausedDownloads > 0 ->
                         com.aria.stream.utils.ArabicPlural
@@ -904,7 +929,8 @@ internal fun SettingsRow(
     iconTint: Color = Color.White,
     iconBackground: Color = PaletteSecondary,
     onClick: (() -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val clickModifier = if (onClick != null) {
         Modifier.pressClickable(tier = PressTier.Large, onClick = onClick)
@@ -916,6 +942,7 @@ internal fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(clickModifier)
+            .then(modifier)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -210,7 +210,7 @@ fun PortraitPlayerBottomContent(
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            text = "الموسم $currentSeason • الحلقة $currentEpisode",
+                            text = "الحلقة $currentEpisode",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)

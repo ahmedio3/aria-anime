@@ -32,6 +32,9 @@ object PrefsKeys {
     const val HOME_SHOW_CONTINUE = "home_show_continue"
     const val HOME_SHOW_MY_LIST = "home_show_mylist"
     const val FIRST_RUN_HINTS_DONE = "first_run_hints_done"
+    const val FIRST_RUN_HINT_HOME = "first_run_hint_home"
+    const val FIRST_RUN_HINT_DOWNLOADS_ICON = "first_run_hint_downloads_icon"
+    const val FIRST_RUN_HINT_EPISODE_LONG_PRESS = "first_run_hint_episode_long_press"
     const val SEARCH_QUERY = "search_query"
     const val SEARCH_MODE = "search_mode"
     // Set once the user accepted the extension trust warning (external

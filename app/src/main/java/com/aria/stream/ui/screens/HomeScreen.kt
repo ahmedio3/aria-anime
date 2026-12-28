@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aria.stream.data.local.RecentViewedItem
-import com.aria.stream.ui.components.FirstRunHints
+import com.aria.stream.ui.components.ContextHint
 import com.aria.stream.ui.components.SkeletonBlock
 import com.aria.stream.ui.components.SkeletonItem
 import com.aria.stream.ui.components.rememberDelayedSkeleton
@@ -406,7 +406,12 @@ fun HomeScreen(
       }
         }
 
-        FirstRunHints(modifier = Modifier.align(Alignment.BottomCenter))
+        ContextHint(
+            prefKey = com.aria.stream.utils.PrefsKeys.FIRST_RUN_HINT_HOME,
+            text = "اضغط مطوّلًا على أي بطاقة لعرض خياراتها",
+            dismissOnLongPress = true,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     pendingShare?.let { shareItem: PendingShare ->
