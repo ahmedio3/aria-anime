@@ -148,9 +148,9 @@ class MovieViewModel(
     // ---------------------------------------------------------------- MAL home
 
     /**
-     * The three MAL ranking rails of the home screen, one state per
-     * ranking: currently airing (its head is the featured carousel,
-     * the rest the «يعرض الآن» rail), top rated and most popular.
+     * The three MAL rankings of the home screen, one state per
+     * ranking: currently airing (its head is the featured carousel),
+     * top rated and most popular.
      * A ranking still in [MalClient]'s cache seeds the state, so
      * returning Home draws at once instead of flashing skeletons.
      */

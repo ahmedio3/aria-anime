@@ -67,7 +67,6 @@ class AriaApplication : Application(), ImageLoaderFactory {
         private val PREFS_READ_BY_SCREENS = listOf(
             com.aria.stream.utils.AriaPrefs.NAME,
             com.aria.stream.utils.PrefsKeys.FILE_SERIES_SEASON,
-            com.aria.stream.utils.PrefsKeys.FILE_LOCAL_VIDEOS,
             com.aria.stream.utils.PrefsKeys.FILE_PLAYER,
             com.aria.stream.utils.PrefsKeys.FILE_QUALITY
         )

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aria.stream.data.local.RecentViewedItem
+import com.aria.stream.ui.components.FirstRunHints
 import com.aria.stream.ui.components.SkeletonBlock
 import com.aria.stream.ui.components.SkeletonItem
 import com.aria.stream.ui.components.rememberDelayedSkeleton
@@ -125,14 +126,15 @@ fun HomeScreen(
     // every rail, card and image at once during the navigation
     // transition, which was the visible pause on entry; Downloads,
     // already lazy, never showed it.
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
       item(key = "home-header", contentType = "home-header") {
         HomeHeader(
             photoUrl = user?.photoUrl?.toString(),
@@ -372,28 +374,6 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(28.dp))
         }
       }
-      item(key = "home-mal-airing", contentType = "home-mal-airing") {
-        // Airing ranking, past the five already in the featured
-        // carousel so the rail is not an exact repeat of it. The
-        // state passes through untouched while loading or failed.
-        val airingState = when (val featuredState = malFeaturedState) {
-            is RequestState.Success ->
-                RequestState.Success(featuredState.data.drop(5))
-            else -> featuredState
-        }
-        MalHomeRail(
-            title = "يعرض الآن",
-            state = airingState,
-            viewModel = viewModel,
-            watchlistItems = watchlistItems,
-            onOpenWork = onOpenWork,
-            onShareMal = { title, malId ->
-                pendingShare = PendingShare(title, malId.toString(), "mal")
-                showShareSheet = true
-            },
-            onRetry = if (showOfflineState || showOfflineBanner) null else retryHome
-        )
-      }
       item(key = "home-mal-top-rated", contentType = "home-mal-top-rated") {
         MalHomeRail(
             title = "الأعلى تقييمًا على MAL",
@@ -424,6 +404,9 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(100.dp))
       }
+        }
+
+        FirstRunHints(modifier = Modifier.align(Alignment.BottomCenter))
     }
 
     pendingShare?.let { shareItem: PendingShare ->

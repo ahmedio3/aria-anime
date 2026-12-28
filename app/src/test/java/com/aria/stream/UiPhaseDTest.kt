@@ -82,27 +82,27 @@ class UiPhaseDTest {
     fun filterByStatusAndType() {
         assertEquals(
             listOf("1"),
-            filterWatchlist(list, "", WatchlistFilter.WATCHING, WatchlistFilter.TYPE_ALL, WatchlistSort.NEWEST)
+            filterWatchlist(list, WatchlistFilter.WATCHING, WatchlistFilter.TYPE_ALL, WatchlistSort.NEWEST)
                 .map { it.id }
         )
         assertEquals(
             listOf("2"),
-            filterWatchlist(list, "", WatchlistFilter.ALL, WatchlistFilter.TYPE_MOVIE, WatchlistSort.NEWEST)
+            filterWatchlist(list, WatchlistFilter.ALL, WatchlistFilter.TYPE_MOVIE, WatchlistSort.NEWEST)
                 .map { it.id }
         )
         assertEquals(
             emptyList<String>(),
-            filterWatchlist(list, "", WatchlistFilter.COMPLETED, WatchlistFilter.TYPE_TV, WatchlistSort.NEWEST)
+            filterWatchlist(list, WatchlistFilter.COMPLETED, WatchlistFilter.TYPE_TV, WatchlistSort.NEWEST)
                 .map { it.id }
         )
     }
 
     @Test
-    fun searchIgnoresHamzaAndTaMarbutaForms() {
+    fun normalizeSearchAndStatusTypeFilterWorkOnTheirOwn() {
         assertEquals("انمي الاول", normalizeWatchlistSearch("أنمي الأول"))
         assertEquals(
-            listOf("1"),
-            filterWatchlist(list, "انمي", WatchlistFilter.ALL, WatchlistFilter.TYPE_ALL, WatchlistSort.NEWEST)
+            listOf("1", "3"),
+            filterWatchlist(list, WatchlistFilter.ALL, WatchlistFilter.TYPE_TV, WatchlistSort.NEWEST)
                 .map { it.id }
         )
     }
@@ -110,7 +110,7 @@ class UiPhaseDTest {
     @Test
     fun sortOrdersAreReal() {
         fun ids(sort: WatchlistSort) =
-            filterWatchlist(list, "", WatchlistFilter.ALL, WatchlistFilter.TYPE_ALL, sort).map { it.id }
+            filterWatchlist(list, WatchlistFilter.ALL, WatchlistFilter.TYPE_ALL, sort).map { it.id }
         assertEquals(listOf("1", "2", "3"), ids(WatchlistSort.NEWEST))
         assertEquals(listOf("3", "2", "1"), ids(WatchlistSort.OLDEST))
         assertEquals(listOf("2", "1", "3"), ids(WatchlistSort.RATING))
