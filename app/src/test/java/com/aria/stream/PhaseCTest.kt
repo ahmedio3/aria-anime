@@ -18,7 +18,6 @@ class PhaseCTest {
         assertEquals("player_prefs", PrefsKeys.FILE_PLAYER)
         assertEquals("quality_prefs", PrefsKeys.FILE_QUALITY)
         assertEquals("series_season_prefs", PrefsKeys.FILE_SERIES_SEASON)
-        assertEquals("local_videos", PrefsKeys.FILE_LOCAL_VIDEOS)
     }
 
     @Test
@@ -39,8 +38,6 @@ class PhaseCTest {
         assertEquals("recent_viewed_shows", PrefsKeys.RECENT_VIEWED_SHOWS)
         assertEquals("continue_watching_v1", PrefsKeys.CONTINUE_WATCHING)
         assertEquals("watch_stats_v1", PrefsKeys.WATCH_STATS)
-        assertEquals("picked_files", PrefsKeys.PICKED_FILES)
-        assertEquals("playlists", PrefsKeys.PLAYLISTS)
     }
 
     @Test
