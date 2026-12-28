@@ -141,6 +141,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(4.dp))
       }
+      item(key = "home-update", contentType = "home-update") { NewReleaseCard() }
       item(key = "home-state", contentType = "home-state") {
         if (homeEmpty) {
             Column(
