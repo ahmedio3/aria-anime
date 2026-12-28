@@ -35,7 +35,10 @@ object UpdateChecker {
     private const val KEY_RELEASE_URL = "release_url"
     private const val KEY_SIZE_BYTES = "size_bytes"
 
-    private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+    // Negative results expire after an hour so a release published after the last
+    // check shows up the next time the app opens, when NewReleaseCard's
+    // LaunchedEffect(Unit) runs again.
+    private const val NEGATIVE_CACHE_TTL_MS = 60L * 60L * 1000L
     private const val NEWER_THRESHOLD_MS = 60_000L
     private const val RELEASES_URL =
         "https://api.github.com/repos/ahmedio3/aria-anime/releases?per_page=20"
@@ -59,8 +62,11 @@ object UpdateChecker {
             if (!force) {
                 val checkedAt = prefs.getLong(KEY_CHECKED_AT, 0L)
                 val age = now - checkedAt
-                if (checkedAt > 0L && age in 0L until CACHE_TTL_MS) {
-                    return@withContext readCached(prefs, installedAt)
+                if (prefs.getBoolean(KEY_HAS_UPDATE, false)) {
+                    val cached = readCached(prefs, installedAt)
+                    if (cached != null) return@withContext cached
+                } else if (checkedAt > 0L && age in 0L until NEGATIVE_CACHE_TTL_MS) {
+                    return@withContext null
                 }
             }
 
