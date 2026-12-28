@@ -47,7 +47,7 @@ object BundledExtension {
         "sha256-60549f8a6def2dc2455c6d2aba476104ca676e7c935d09e6f8e41ca6a3d51d67"
 
     private const val PREFS = "bundled_extension"
-    private const val KEY_FIRST_RUN_DONE = "first_run_done"
+    private const val KEY_LAST_ATTEMPT_VERSION = "last_attempt_version"
 
     /**
      * First-run install. Safe to call on every start: it returns at
@@ -61,9 +61,11 @@ object BundledExtension {
         onChanged: () -> Unit = {},
     ) {
         val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_FIRST_RUN_DONE, false)) return
+        // Versioned marker: a fixed build retries a failed install, while a
+        // successful install still never repeats.
+        if (prefs.getInt(KEY_LAST_ATTEMPT_VERSION, 0) >= com.aria.stream.BuildConfig.VERSION_CODE) return
         if (manager.installed(INTERNAL_NAME) != null) {
-            prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, true).apply()
+            prefs.edit().putInt(KEY_LAST_ATTEMPT_VERSION, com.aria.stream.BuildConfig.VERSION_CODE).apply()
             return
         }
         val bytes = withContext(Dispatchers.IO) {
@@ -80,12 +82,12 @@ object BundledExtension {
         )
         manager.install(plugin, repositoryUrl = REPOSITORY_URL, activity, bytes)
             .onSuccess {
-                prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, true).apply()
+                prefs.edit().putInt(KEY_LAST_ATTEMPT_VERSION, com.aria.stream.BuildConfig.VERSION_CODE).apply()
             }
             .onFailure {
                 // The record stays, disabled, so the extensions page
                 // can show why; do not retry the install every start.
-                prefs.edit().putBoolean(KEY_FIRST_RUN_DONE, true).apply()
+                prefs.edit().putInt(KEY_LAST_ATTEMPT_VERSION, com.aria.stream.BuildConfig.VERSION_CODE).apply()
             }
         registerRepository(activity, manager, onChanged)
     }
