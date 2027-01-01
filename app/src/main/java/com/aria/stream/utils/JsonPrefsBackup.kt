@@ -38,18 +38,28 @@ object JsonPrefsBackup {
         if (raw.isNullOrBlank()) return null
 
         val backupKey = backupKey(key)
+        val alreadyPreserved = prefs.getString(backupKey, null) == raw
         try {
-            if (prefs.getString(backupKey, null) != raw) {
+            if (!alreadyPreserved) {
                 // commit(), not apply(): this copy is the only thing standing
                 // between a damaged blob and the next save overwriting it.
                 prefs.edit().putString(backupKey, raw).commit()
             }
+            // Self-heal the live key once the damaged value is safely
+            // preserved beside it. Leaving it in place made every
+            // later load fail and report the same corruption again
+            // (aria-anime#9/#10); the backup keeps the evidence.
+            val empty = if (raw.trimStart().startsWith("{")) "{}" else "[]"
+            prefs.edit().putString(key, empty).commit()
         } catch (backupError: Exception) {
             Log.w(TAG, "could not preserve corrupt prefs value for $key", backupError)
         }
 
         Log.w(TAG, "corrupt prefs JSON preserved for $key", error)
-        report(error, "corrupt prefs JSON: $key")
+        // One report per distinct damaged value, not one per load.
+        if (!alreadyPreserved) {
+            report(error, "corrupt prefs JSON: $key")
+        }
         return backupKey
     }
 }
