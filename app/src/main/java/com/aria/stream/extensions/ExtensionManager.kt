@@ -580,7 +580,7 @@ class ExtensionManager(context: Context) {
                     { link ->
                         // Same URL at another quality, or with other
                         // headers/referer, is a different link.
-                        if (link.url.isNotBlank() &&
+                        if (isPlayableLinkUrl(link.url) &&
                             streams.none {
                                 it.url == link.url &&
                                     it.quality == link.quality &&
@@ -625,6 +625,27 @@ class ExtensionManager(context: Context) {
         (hint ?: DEFAULT_PROVIDER_TIMEOUT_MS).coerceIn(5_000L, maxMs)
 
     companion object {
+        /**
+         * A link the player can actually open. Extensions sometimes
+         * publish a whole HTML page as a "link" when the file is
+         * gone (arb AnimeWitcher: "https://" + the not-found page);
+         * those must never reach the quality list, where they only
+         * cycle through failures.
+         */
+        fun isPlayableLinkUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true)
+            ) return false
+            if (trimmed.any { it.isWhitespace() || it == '<' || it == '>' }) {
+                return false
+            }
+            val host = runCatching {
+                java.net.URI(trimmed).host
+            }.getOrNull()
+            return !host.isNullOrBlank()
+        }
+
         const val DEFAULT_PROVIDER_TIMEOUT_MS: Long = 120_000L
         const val MAX_SEARCH_TIMEOUT_MS: Long = 30_000L
     }
