@@ -106,9 +106,9 @@ class SourceSettingsTest {
     }
 
     @Test
-    fun `defaults are Anime3rb with AnimeSlayer as the fallback`() {
+    fun `defaults are Anime3rb with no bundled fallback`() {
         assertEquals("Anime3rb", SourceSettings.DEFAULT_PROVIDER)
-        assertEquals(listOf("AnimeSlayer"), SourceSettings.DEFAULT_FALLBACK_ORDER)
+        assertEquals(emptyList<String>(), SourceSettings.DEFAULT_FALLBACK_ORDER)
         assertEquals(
             SourceSettings.Mode.DEFAULT_ONE,
             SourceSettings.parseOpenMode(null),

@@ -191,8 +191,10 @@ class PhaseDTest {
         )
 
         assertTrue(shelf.syncWithRoom())
-        // Migration neither deletes the damaged value nor its phase A backup.
-        assertEquals(corrupt, prefs.getString(PrefsKeys.CONTINUE_WATCHING, null))
+        // The live key self-heals to empty once the damaged value is
+        // preserved, so later loads neither fail nor report it again;
+        // the backup keeps the damaged value itself.
+        assertEquals("[]", prefs.getString(PrefsKeys.CONTINUE_WATCHING, null))
         assertEquals(
             corrupt,
             prefs.getString(JsonPrefsBackup.backupKey(PrefsKeys.CONTINUE_WATCHING), null)

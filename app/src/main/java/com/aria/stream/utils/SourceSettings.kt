@@ -9,7 +9,7 @@ import android.content.Context
  * and the episode flow can never disagree about a default.
  *
  * Defaults: open the bundled Anime3rb directly, and fall back to
- * the bundled AnimeSlayer automatically when it fails.
+ * the viewer's ordered alternatives when it fails.
  */
 object SourceSettings {
 
@@ -27,7 +27,7 @@ object SourceSettings {
     const val DEFAULT_PROVIDER: String = "Anime3rb"
 
     /** Fallback order before the user changes it: the bundled alternative. */
-    val DEFAULT_FALLBACK_ORDER: List<String> = listOf("AnimeSlayer")
+    val DEFAULT_FALLBACK_ORDER: List<String> = emptyList()
 
     /** All four settings as one value, for the episode flow. */
     data class Snapshot(

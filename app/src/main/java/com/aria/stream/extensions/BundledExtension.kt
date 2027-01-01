@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The anime extensions that ship inside the APK: Anime3rb, the
- * default source, and AnimeSlayer beside it as the alternative.
+ * The anime extension that ships inside the APK: Anime3rb, the
+ * default source. (No bundled alternative for now: the candidates
+ * tried did not work on the viewer's device, and a broken bundled
+ * source is worse than none.)
  * On their first run each installs from its bundled asset — no
  * network needed — through the same hash-check/load path as a
  * repository install, and each one's repository is registered
@@ -65,23 +67,6 @@ object BundledExtension {
             fileHash =
                 "sha256-60549f8a6def2dc2455c6d2aba476104ca676e7c935d09e6f8e41ca6a3d51d67",
             repositoryMarkers = listOf("re-3arabi"),
-        ),
-        Bundled(
-            assetPath = "extensions/animeslayer.cs3",
-            internalName = "AnimeSlayer",
-            displayName = "أنمي سلاير (AnimeSlayer)",
-            version = 6,
-            status = 1,
-            repositoryUrl =
-                "https://raw.githubusercontent.com/mehdigm4life/mehdigm-stream/main/Mehdi.json",
-            pluginUrl =
-                "https://github.com/mehdigm4life/mehdigm-stream/raw/refs/heads/main/build/AnimeSlayer.cs3",
-            // The repository index states no hash for this package;
-            // this is the SHA-256 of the bundled bytes themselves,
-            // so the install still verifies what it loads.
-            fileHash =
-                "sha256-fdd120e1511a7a8695692f7877010eaa91a5895a755ab072ccce4881260ab43e",
-            repositoryMarkers = listOf("mehdigm-stream"),
         ),
     )
 
