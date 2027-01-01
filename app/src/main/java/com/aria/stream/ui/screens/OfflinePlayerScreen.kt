@@ -672,12 +672,22 @@ fun OfflinePlayerScreen(
             )
 
         val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(resolvedUrl))
-        val isMpd = resolvedUrl.contains(".mpd") || resolvedUrl.contains("/dash/")
+        // The extension already classified the stream; trust that
+        // over the URL spelling. WitAnime serves its HLS playlist
+        // as index-v1-a1.txt, and extension-only sniffing sent it
+        // to the progressive source, which cannot parse it.
+        val declaredType = videoFile.streamType.lowercase()
+        val isMpd = declaredType == "dash" || declaredType == "mpd" ||
+            resolvedUrl.contains(".mpd") || resolvedUrl.contains("/dash/")
+        val isHls = declaredType == "hls" || declaredType == "m3u8" ||
+            resolvedUrl.contains(".m3u8")
         if (isMpd) {
             mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        } else if (isHls) {
+            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
         }
 
-        val mediaSource = if (resolvedUrl.contains(".m3u8")) {
+        val mediaSource = if (isHls) {
             androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(mediaItemBuilder.build())
         } else if (isMpd) {
