@@ -72,6 +72,15 @@ object PrefsKeys {
     const val AUTO_PLAY_NEXT_EPISODE = "auto_play_next_episode"
     const val AUTO_SKIP_INTRO = "auto_skip_intro"
 
+    // Episode source settings. Read and written only through
+    // SourceSettings, so the defaults live in one place too. The
+    // provider values are provider names ("Anime3rb"), and the
+    // fallback order is those names one per line, in try order.
+    const val SOURCE_OPEN_MODE = "source_open_mode"
+    const val SOURCE_DEFAULT_PROVIDER = "source_default_provider"
+    const val SOURCE_AUTO_FALLBACK = "source_auto_fallback"
+    const val SOURCE_FALLBACK_ORDER = "source_fallback_order"
+
     // One flag per store, set only after its JSON data was written
     // to Room and read back verified. While a flag is unset the
     // JSON key above is the source; once set, Room is, and the

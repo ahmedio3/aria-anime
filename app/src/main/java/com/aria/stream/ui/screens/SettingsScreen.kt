@@ -423,6 +423,78 @@ fun PlaybackDownloadSettingsScreen(
     var autoSkipIntro by remember {
         mutableStateOf(com.aria.stream.utils.PlaybackSettings.autoSkipIntro(context))
     }
+    // Episode source settings (SourceSettings): open mode, default
+    // extension, automatic fallback and its order.
+    var sourceMode by remember {
+        mutableStateOf(com.aria.stream.utils.SourceSettings.openMode(context))
+    }
+    var defaultProvider by remember {
+        mutableStateOf(com.aria.stream.utils.SourceSettings.defaultProvider(context))
+    }
+    var autoFallback by remember {
+        mutableStateOf(com.aria.stream.utils.SourceSettings.autoFallback(context))
+    }
+    var fallbackOrder by remember {
+        mutableStateOf(com.aria.stream.utils.SourceSettings.fallbackOrder(context))
+    }
+    var showSourceModeSheet by remember { mutableStateOf(false) }
+    var showDefaultProviderSheet by remember { mutableStateOf(false) }
+    val extensionProviders by com.aria.stream.extensions.ExtensionHost.providers
+        .collectAsStateWithLifecycle()
+    val installedExtensions by com.aria.stream.extensions.ExtensionHost.installed
+        .collectAsStateWithLifecycle()
+    // The same anime sources an episode tap can open with.
+    val animeProviders = remember(extensionProviders) {
+        com.aria.stream.mal.MalMatching.animeProviders(extensionProviders)
+            .distinctBy { it.providerName.lowercase() }
+    }
+    fun providerLabel(
+        provider: com.aria.stream.extensions.ExtensionProviderInfo
+    ): String {
+        val siblings = extensionProviders.count {
+            it.extensionInternalName == provider.extensionInternalName
+        }
+        return if (siblings > 1) provider.providerName
+        else installedExtensions.firstOrNull {
+            it.internalName == provider.extensionInternalName
+        }?.name ?: provider.providerName
+    }
+    fun providerLabelForName(name: String): String =
+        animeProviders.firstOrNull {
+            it.providerName.equals(name, ignoreCase = true)
+        }?.let { providerLabel(it) } ?: name
+    // Fallbacks on show: installed anime providers other than the
+    // default, in the stored order first, then any installed one
+    // the stored order does not name yet.
+    val fallbackProviders = remember(animeProviders, defaultProvider, fallbackOrder) {
+        val candidates = animeProviders.filter {
+            !it.providerName.equals(defaultProvider, ignoreCase = true)
+        }
+        val ordered = fallbackOrder.mapNotNull { name ->
+            candidates.firstOrNull {
+                it.providerName.equals(name, ignoreCase = true)
+            }
+        }
+        ordered + candidates.filter { candidate ->
+            ordered.none {
+                it.providerName.equals(candidate.providerName, ignoreCase = true)
+            }
+        }
+    }
+    fun moveFallback(index: Int, delta: Int) {
+        val shown = fallbackProviders.map { it.providerName }
+        val moved = com.aria.stream.utils.SourceSettings.moved(shown, index, delta)
+        if (moved == shown) return
+        // Names in the stored order that are not installed right
+        // now keep their place at the end instead of being lost.
+        val hidden = fallbackOrder.filter { name ->
+            shown.none { it.equals(name, ignoreCase = true) } &&
+                !name.equals(defaultProvider, ignoreCase = true)
+        }
+        val next = moved + hidden
+        com.aria.stream.utils.SourceSettings.setFallbackOrder(context, next)
+        fallbackOrder = next
+    }
     var downloadsSize by remember { mutableStateOf<Long?>(null) }
     var cacheSize by remember { mutableStateOf<Long?>(null) }
     var clearingCache by remember { mutableStateOf(false) }
@@ -518,6 +590,109 @@ fun PlaybackDownloadSettingsScreen(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
         )
 
+      }
+      item(key = "source-settings", contentType = "source-settings") {
+        Spacer(modifier = Modifier.height(16.dp))
+        SectionLabel(text = "مصدر الحلقات")
+        Spacer(modifier = Modifier.height(8.dp))
+        SettingsGroup {
+            SettingsRow(
+                icon = Icons.Default.PlaylistPlay,
+                iconBackground = PaletteAppleBlue,
+                title = "عند الضغط على حلقة",
+                subtitle = "كيف يُختار مصدر التشغيل",
+                value = when (sourceMode) {
+                    com.aria.stream.utils.SourceSettings.Mode.ALWAYS_ASK ->
+                        "إظهار كل الإضافات دائمًا"
+                    com.aria.stream.utils.SourceSettings.Mode.DEFAULT_ONE ->
+                        "إضافة افتراضية واحدة"
+                },
+                onClick = { showSourceModeSheet = true }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = Icons.Default.Extension,
+                iconBackground = PalettePrimary,
+                title = "الإضافة الافتراضية",
+                subtitle = "تُفتح الحلقة بها مباشرة",
+                value = providerLabelForName(defaultProvider),
+                onClick = { showDefaultProviderSheet = true }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = Icons.Default.SwapVert,
+                iconBackground = PaletteSecondary,
+                title = "التبديل التلقائي عند الفشل",
+                subtitle = "إن تعذّر التشغيل من الافتراضية تُجرَّب البدائل بالترتيب",
+                onClick = {
+                    val next = !autoFallback
+                    com.aria.stream.utils.SourceSettings
+                        .setAutoFallback(context, next)
+                    autoFallback = next
+                },
+                trailing = {
+                    AriaSwitch(
+                        checked = autoFallback,
+                        onCheckedChange = {
+                            com.aria.stream.utils.SourceSettings
+                                .setAutoFallback(context, it)
+                            autoFallback = it
+                        }
+                    )
+                }
+            )
+            if (fallbackProviders.isEmpty()) {
+                SettingsDivider()
+                SettingsRow(
+                    icon = Icons.Default.Extension,
+                    iconBackground = PaletteTertiary,
+                    title = "ترتيب البدائل",
+                    subtitle = "لا توجد إضافة أنمي أخرى مثبتة بعد"
+                )
+            } else {
+                fallbackProviders.forEachIndexed { index, provider ->
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = Icons.Default.Extension,
+                        iconBackground = PaletteTertiary,
+                        title = providerLabel(provider),
+                        subtitle = if (index == 0) {
+                            "البديل الأول"
+                        } else {
+                            "البديل رقم ${index + 1}"
+                        },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AriaIconButton(
+                                    onClick = { moveFallback(index, -1) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                        contentDescription = "رفع في ترتيب البدائل"
+                                    )
+                                }
+                                AriaIconButton(
+                                    onClick = { moveFallback(index, 1) },
+                                    enabled = index < fallbackProviders.lastIndex
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "خفض في ترتيب البدائل"
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        Text(
+            text = "في وضع الإضافة الافتراضية تُفتح الحلقة مباشرة من دون سؤال، وإن فشل التشغيل منها ينتقل التطبيق إلى البدائل بالترتيب أعلاه متى كان التبديل التلقائي مفعّلًا.",
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+        )
       }
       item(key = "download-settings", contentType = "download-settings") {
         Spacer(modifier = Modifier.height(16.dp))
@@ -662,6 +837,57 @@ fun PlaybackDownloadSettingsScreen(
                 qualitySheetSource = null
             },
             onDismiss = { qualitySheetSource = null }
+        )
+    }
+
+    if (showSourceModeSheet) {
+        val modes = listOf(
+            com.aria.stream.utils.SourceSettings.Mode.DEFAULT_ONE,
+            com.aria.stream.utils.SourceSettings.Mode.ALWAYS_ASK
+        )
+        PlaybackOptionSheet(
+            title = "عند الضغط على حلقة",
+            subtitle = "إضافة افتراضية واحدة تفتح الحلقة مباشرة، " +
+                "أو إظهار كل الإضافات المثبتة للاختيار منها في كل مرة.",
+            options = modes.map { mode ->
+                when (mode) {
+                    com.aria.stream.utils.SourceSettings.Mode.ALWAYS_ASK ->
+                        "إظهار كل الإضافات دائمًا"
+                    com.aria.stream.utils.SourceSettings.Mode.DEFAULT_ONE ->
+                        "إضافة افتراضية واحدة"
+                }
+            },
+            selectedIndex = modes.indexOf(sourceMode).coerceAtLeast(0),
+            onSelect = { index ->
+                val mode = modes[index]
+                com.aria.stream.utils.SourceSettings.setOpenMode(context, mode)
+                sourceMode = mode
+                showSourceModeSheet = false
+            },
+            onDismiss = { showSourceModeSheet = false }
+        )
+    }
+
+    if (showDefaultProviderSheet) {
+        PlaybackOptionSheet(
+            title = "الإضافة الافتراضية",
+            subtitle = if (animeProviders.isEmpty()) {
+                "لا توجد إضافة أنمي مثبتة بعد. ثبّت إضافة من صفحة الإضافات ثم عد إلى هنا."
+            } else {
+                "تُفتح الحلقة بهذه الإضافة مباشرة في وضع الإضافة الافتراضية."
+            },
+            options = animeProviders.map { providerLabel(it) },
+            selectedIndex = animeProviders.indexOfFirst {
+                it.providerName.equals(defaultProvider, ignoreCase = true)
+            }.coerceAtLeast(0),
+            onSelect = { index ->
+                val provider = animeProviders[index]
+                com.aria.stream.utils.SourceSettings
+                    .setDefaultProvider(context, provider.providerName)
+                defaultProvider = provider.providerName
+                showDefaultProviderSheet = false
+            },
+            onDismiss = { showDefaultProviderSheet = false }
         )
     }
 

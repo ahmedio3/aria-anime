@@ -1018,6 +1018,13 @@ internal fun MalSourceSheet(
         mutableStateOf<Triple<ExtensionProviderInfo, ProviderState.Matched,
             List<com.aria.stream.data.model.VideoFile>>?>(null)
     }
+    // Direct-open failure, shown in the preparatory sheet itself with
+    // retry / other-source / close. Without this the sheet spun
+    // forever after a Toast nobody could act on.
+    var directError by remember { mutableStateOf<String?>(null) }
+    var directStarted by remember(anime.malId, episode.number) {
+        mutableStateOf(false)
+    }
 
     suspend fun verifyMatch(
         provider: ExtensionProviderInfo,
@@ -1090,14 +1097,21 @@ internal fun MalSourceSheet(
         }
     }
 
-    fun playFrom(
+    /**
+     * Resolves links from one matched provider and plays, or opens
+     * the download quality sheet. Returns null on success, or the
+     * user-facing failure line — the direct-open chain needs the
+     * failure as a value to decide on a fallback, while the picker
+     * just shows it.
+     */
+    suspend fun tryPlayFrom(
         provider: ExtensionProviderInfo,
         state: ProviderState.Matched,
         download: Boolean,
-    ) {
-        if (resolvingProvider != null) return
+    ): String? {
+        if (resolvingProvider != null) return "جارٍ تجهيز الروابط"
         resolvingProvider = provider.providerName
-        scope.launch {
+        try {
             val data = if (anime.isMovie) {
                 state.detail.dataUrl ?: state.detail.url
             } else {
@@ -1105,119 +1119,149 @@ internal fun MalSourceSheet(
                     ?.data
             }
             if (data.isNullOrBlank()) {
-                Toast.makeText(
-                    context,
-                    "هذه الحلقة غير موجودة لدى ${labelFor(provider)}",
-                    Toast.LENGTH_LONG
-                ).show()
-                resolvingProvider = null
-                return@launch
+                return "هذه الحلقة غير موجودة لدى ${labelFor(provider)}"
             }
-            manager.loadLinks(provider.providerName, data)
-                .onSuccess { links ->
-                    val files = links.streams
-                        .map {
-                            ExtensionHost.streamToVideoFile(
-                                it, 1, episode.number
-                            )
-                        }
-                        .sortedByDescending { it.resolution }
-                    if (files.isEmpty()) {
-                        Toast.makeText(
-                            context,
-                            "لم يُرجع ${labelFor(provider)} روابط تشغيل لهذه الحلقة",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    } else if (download) {
-                        val downloadable = files.filter { it.streamType != "hls" }
-                        if (downloadable.isEmpty()) {
-                            Toast.makeText(
-                                context,
-                                "الروابط المتاحة بصيغة HLS فقط، والتنزيل لا يدعمها بعد",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            // The viewer picks the quality, same sheet
-                            // as extension downloads — never a silent
-                            // highest-quality grab.
-                            downloadChoices = Triple(provider, state, downloadable)
-                        }
-                    } else {
-                        val parentId = malParentId(anime.malId)
-                        val mediaId = ExtensionHost.mediaIdFor(
-                            parentId, 1, episode.number, isTv = !anime.isMovie
-                        )
-                        ExtensionHost.playbackSession =
-                            ExtensionHost.PlaybackSession(
-                                mediaId = mediaId,
-                                parentId = parentId,
-                                title = anime.title,
-                                providerName = provider.providerName,
-                                extensionLabel = labelFor(provider),
-                                posterUrl = anime.posterUrl.orEmpty(),
-                                season = 1,
-                                episode = episode.number,
-                                isTv = !anime.isMovie,
-                                files = files,
-                                detailUrl = state.match.detailUrl,
-                                // MAL order in the player tab too: the
-                                // provider's episodes renumbered to
-                                // this MAL entry's season.
-                                episodes = MalMatching
-                                    .orderedEpisodes(state.detail.episodes)
-                                    .map { it.copy(season = 1) },
-                                group = MalMatching.pickEpisode(
-                                    state.detail.episodes, episode.number
-                                )?.group,
-                                malId = anime.malId,
-                            ).also { ExtensionHost.rememberSession(context, it) }
-                        onPlay(
-                            mediaId,
-                            if (anime.isMovie) anime.title
-                            else "${anime.title} - الحلقة ${episode.number}"
-                        )
-                    }
+            val links = manager.loadLinks(provider.providerName, data)
+                .getOrElse { return ExtensionHost.errorMessage(it) }
+            val files = links.streams
+                .map {
+                    ExtensionHost.streamToVideoFile(it, 1, episode.number)
                 }
-                .onFailure {
-                    Toast.makeText(
-                        context,
-                        ExtensionHost.errorMessage(it),
-                        Toast.LENGTH_LONG
-                    ).show()
+                .sortedByDescending { it.resolution }
+            if (files.isEmpty()) {
+                return "لم يُرجع ${labelFor(provider)} روابط تشغيل لهذه الحلقة"
+            }
+            if (download) {
+                val downloadable = files.filter { it.streamType != "hls" }
+                if (downloadable.isEmpty()) {
+                    return "الروابط المتاحة بصيغة HLS فقط، والتنزيل لا يدعمها بعد"
                 }
+                // The viewer picks the quality, same sheet as
+                // extension downloads — never a silent
+                // highest-quality grab.
+                downloadChoices = Triple(provider, state, downloadable)
+                return null
+            }
+            val parentId = malParentId(anime.malId)
+            val mediaId = ExtensionHost.mediaIdFor(
+                parentId, 1, episode.number, isTv = !anime.isMovie
+            )
+            ExtensionHost.playbackSession =
+                ExtensionHost.PlaybackSession(
+                    mediaId = mediaId,
+                    parentId = parentId,
+                    title = anime.title,
+                    providerName = provider.providerName,
+                    extensionLabel = labelFor(provider),
+                    posterUrl = anime.posterUrl.orEmpty(),
+                    season = 1,
+                    episode = episode.number,
+                    isTv = !anime.isMovie,
+                    files = files,
+                    detailUrl = state.match.detailUrl,
+                    episodes = MalMatching
+                        .orderedEpisodes(state.detail.episodes)
+                        .map { it.copy(season = 1) },
+                    group = MalMatching.pickEpisode(
+                        state.detail.episodes, episode.number
+                    )?.group,
+                    malId = anime.malId,
+                ).also { ExtensionHost.rememberSession(context, it) }
+            onPlay(
+                mediaId,
+                if (anime.isMovie) anime.title
+                else "${anime.title} - الحلقة ${episode.number}"
+            )
+            return null
+        } finally {
             resolvingProvider = null
         }
     }
 
-    // Direct open: Anime3rb is the bundled source, so an episode tap
-    // resolves it alone and goes straight to the player (or the
-    // quality sheet for a download). The source picker below is only
-    // the fallback when Anime3rb is missing, ambiguous, or fails —
-    // never a dead end, and never a silent switch to another source.
-    val directProvider = providers.firstOrNull {
-        it.providerName.equals("Anime3rb", ignoreCase = true)
+    fun playFrom(
+        provider: ExtensionProviderInfo,
+        state: ProviderState.Matched,
+        download: Boolean,
+    ) {
+        if (resolvingProvider != null) return
+        scope.launch {
+            tryPlayFrom(provider, state, download)?.let { message ->
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // Direct open, as the viewer set it up in Settings: either the
+    // picker every time, or one default extension straight away
+    // (Anime3rb until changed). When auto-fallback is on, a failed
+    // default walks the viewer's own ordered alternatives; when it
+    // is off, or everything failed, the preparatory sheet turns
+    // into a clear error with retry / other source / close — never
+    // a spinner that outlives the failure.
+    val sourceSettings = remember {
+        com.aria.stream.utils.SourceSettings.snapshot(context)
+    }
+    val directChain: List<ExtensionProviderInfo> = remember(providers) {
+        com.aria.stream.utils.SourceSettings.attemptChain(
+            snapshot = sourceSettings,
+            available = providers.map { it.providerName },
+        ).mapNotNull { name ->
+            providers.firstOrNull {
+                it.providerName.equals(name, ignoreCase = true)
+            }
+        }
     }
     var showPicker by remember(anime.malId, episode.number) {
-        mutableStateOf(directProvider == null)
+        mutableStateOf(
+            sourceSettings.mode ==
+                com.aria.stream.utils.SourceSettings.Mode.ALWAYS_ASK
+        )
     }
-    LaunchedEffect(anime.malId, episode.number, providers) {
-        val direct = directProvider
-        if (direct == null) {
+
+    suspend fun runDirectChain() {
+        directError = null
+        var lastFailure: String? = null
+        for (provider in directChain) {
+            resolveProvider(provider)
+            when (val state = states[provider.providerName]) {
+                is ProviderState.Matched -> {
+                    val failure = tryPlayFrom(
+                        provider, state, download = directDownload
+                    )
+                    if (failure == null) return
+                    lastFailure = failure
+                }
+                is ProviderState.Failed -> lastFailure = state.message
+                is ProviderState.Ambiguous -> lastFailure =
+                    "المطابقة غير مؤكدة لدى ${labelFor(provider)}"
+                is ProviderState.EpisodeMissing -> lastFailure =
+                    "هذه الحلقة غير موجودة لدى ${labelFor(provider)}"
+                else -> lastFailure =
+                    "العمل غير موجود لدى ${labelFor(provider)}"
+            }
+        }
+        directError = lastFailure
+            ?: "تعذّر تجهيز الروابط من المصدر الافتراضي"
+    }
+
+    val extensionsLoaded by ExtensionHost.loadFinished
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(anime.malId, episode.number, providers, extensionsLoaded) {
+        if (directStarted) return@LaunchedEffect
+        // Providers still loading is not "no providers": wait for the
+        // load to settle before deciding direct vs picker.
+        if (providers.isEmpty() && !extensionsLoaded) {
+            return@LaunchedEffect
+        }
+        directStarted = true
+        if (directChain.isEmpty()) {
+            showPicker = true
             providers.map { provider ->
                 async { resolveProvider(provider) }
             }.awaitAll()
             return@LaunchedEffect
         }
-        resolveProvider(direct)
-        val state = states[direct.providerName]
-        if (state is ProviderState.Matched) {
-            playFrom(direct, state, download = directDownload)
-        } else {
-            showPicker = true
-            providers.filter { it.providerName != direct.providerName }
-                .map { provider -> async { resolveProvider(provider) } }
-                .awaitAll()
-        }
+        runDirectChain()
     }
 
     fun startDownload(
@@ -1353,30 +1397,87 @@ internal fun MalSourceSheet(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                val failure = directError
+                if (failure == null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (directDownload) {
+                                "جارٍ تجهيز روابط التنزيل…"
+                            } else if (anime.isMovie) {
+                                "جارٍ فتح الفيلم…"
+                            } else {
+                                "جارٍ فتح الحلقة ${episode.number}…"
+                            },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    AriaOutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(text = "إلغاء", fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
                     Text(
-                        text = if (directDownload) {
-                            "جارٍ تجهيز روابط التنزيل…"
-                        } else if (anime.isMovie) {
-                            "جارٍ فتح الفيلم…"
-                        } else {
-                            "جارٍ فتح الحلقة ${episode.number}…"
-                        },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "تعذّر تجهيز الروابط",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                }
-                AriaOutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(text = "إلغاء", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = failure,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    AriaOutlinedButton(
+                        onClick = { scope.launch { runDirectChain() } },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(
+                            text = "إعادة المحاولة",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    AriaOutlinedButton(
+                        onClick = {
+                            directError = null
+                            showPicker = true
+                            scope.launch {
+                                providers
+                                    .filter {
+                                        states[it.providerName] == null
+                                    }
+                                    .map { provider ->
+                                        async { resolveProvider(provider) }
+                                    }
+                                    .awaitAll()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(
+                            text = "اختيار مصدر آخر",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    AriaOutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(text = "إغلاق", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -1507,7 +1608,7 @@ internal fun MalSourceSheet(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "إضافات الأنمي المثبتة فقط، وكل مصدر على حدة دون تبديل تلقائي",
+                    text = "إضافات الأنمي المثبتة فقط، اختر المصدر الذي تريده",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                 )
@@ -1570,7 +1671,13 @@ internal fun MalSourceSheet(
         DownloadQualitySheet(
             files = files,
             sourceLabel = labelFor(provider),
-            onDismiss = { downloadChoices = null },
+            onDismiss = {
+                downloadChoices = null
+                // Direct mode has nothing underneath: closing the
+                // quality sheet closes the flow. Leaving it open
+                // resurrected the preparatory spinner sheet.
+                if (!showPicker) onDismiss()
+            },
             onPick = { file ->
                 downloadChoices = null
                 startDownload(provider, state, file)

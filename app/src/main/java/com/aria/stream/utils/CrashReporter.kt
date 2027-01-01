@@ -72,11 +72,26 @@ object CrashReporter {
      * failure that the app recovered from is still visible in one place. It runs
      * on its own thread and never blocks the caller.
      */
+    /**
+     * Expected user-facing messages are not errors: a source being
+     * unavailable is already explained on screen, and reporting it
+     * only floods the tracker with noise that hides real failures.
+     */
+    internal fun shouldReport(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        while (current != null) {
+            if (current is UserMessageException) return false
+            current = current.cause
+        }
+        return true
+    }
+
     fun nonFatal(
         context: android.content.Context?,
         throwable: Throwable,
         note: String? = null
     ) {
+        if (!shouldReport(throwable)) return
         try {
             val ctx = context?.applicationContext ?: appContext ?: return
             var versionName = installedVersion
