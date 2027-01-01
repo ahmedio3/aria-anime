@@ -5,6 +5,7 @@ import android.content.Context
 import com.aria.stream.data.model.VideoFile
 import com.aria.stream.utils.AriaPrefs
 import com.aria.stream.utils.PrefsKeys
+import com.aria.stream.utils.QualityLabels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -322,9 +323,9 @@ object ExtensionHost {
         val resolution = when {
             stream.quality > 0 && stream.quality != UNKNOWN_QUALITY ->
                 stream.quality
-            else -> Regex("""(\d{3,4})\s*p""", RegexOption.IGNORE_CASE)
-                .find(stream.name)?.groupValues?.get(1)?.toIntOrNull()
-                ?.takeIf { it != UNKNOWN_QUALITY } ?: 0
+            // Named heights ("FHD") and an explicit "400p" in the
+            // name count too; only the numeric sentinel is unknown.
+            else -> QualityLabels.heightFromName(stream.name) ?: 0
         }
         val lowerUrl = stream.url.lowercase()
         val streamType = when {

@@ -79,8 +79,11 @@ object MalMatching {
 
     private val SEASON_WORDS = setOf("season", "part", "cour", "series")
 
+    // "dub"/"dubbed" are deliberately absent: a dubbed entry is a
+    // different viewing experience, never a confident silent pick;
+    // it stays in the manual list for the viewer to choose.
     private val BENIGN_SUFFIX = setOf(
-        "sub", "subbed", "dub", "dubbed", "tv", "hd", "uncensored", "complete"
+        "sub", "subbed", "tv", "hd", "uncensored", "complete"
     )
 
     private fun benignSuffixOnly(shorter: String, longer: String): Boolean {
@@ -130,10 +133,16 @@ object MalMatching {
         val malYear = anime.year
         val candidateYear = candidate.year
         if (malYear != null && candidateYear != null) {
+            // The penalties below must push even an exact title
+            // (100) under CONFIDENT_SCORE on their own: a lone
+            // same-name remake from another year, or a movie entry
+            // for a TV title in the same year, is exactly the wrong
+            // pick that must reach the viewer instead of being
+            // saved silently. -14/-18 left both at 86, confident.
             best += when {
                 candidateYear == malYear -> 4
                 kotlin.math.abs(candidateYear - malYear) == 1 -> 0
-                else -> -14
+                else -> -20
             }
         }
         // A movie entry for a TV title (or the reverse) is a wrong
@@ -141,7 +150,7 @@ object MalMatching {
         val candidateType = candidate.type.orEmpty()
         if (candidateType.isNotBlank()) {
             val candidateIsMovie = candidateType.contains("Movie", ignoreCase = true)
-            if (candidateIsMovie != anime.isMovie) best -= 18
+            if (candidateIsMovie != anime.isMovie) best -= 24
         }
         return best.coerceIn(0, 104)
     }

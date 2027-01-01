@@ -134,6 +134,50 @@ class MalMatchingTest {
     }
 
     @Test
+    fun `lone remake from another year is not confident`() {
+        // Exact title alone must not save a wrong-year remake when
+        // it is the only candidate the provider returned.
+        val decision = MalMatching.decide(
+            anime("Hunter x Hunter", year = 2011),
+            listOf(candidate("Hunter x Hunter", year = 1999))
+        )
+        assertTrue(decision is MalMatching.Decision.Ambiguous)
+    }
+
+    @Test
+    fun `same year movie entry is not confident for a tv title`() {
+        val decision = MalMatching.decide(
+            anime("Kimetsu no Yaiba", type = "TV", year = 2019),
+            listOf(
+                candidate("Kimetsu no Yaiba", type = "AnimeMovie", year = 2019)
+            )
+        )
+        assertTrue(decision is MalMatching.Decision.Ambiguous)
+    }
+
+    @Test
+    fun `dubbed entry is never a confident silent pick`() {
+        val decision = MalMatching.decide(
+            anime("Bleach", year = 2004),
+            listOf(candidate("Bleach (Dub)", year = 2004))
+        )
+        assertTrue(decision is MalMatching.Decision.Ambiguous)
+        // With both present, the subbed entry wins confidently.
+        val both = MalMatching.decide(
+            anime("Bleach", year = 2004),
+            listOf(
+                candidate("Bleach (Dub)", year = 2004),
+                candidate("Bleach (Sub)", year = 2004),
+            )
+        )
+        assertTrue(both is MalMatching.Decision.Confident)
+        assertEquals(
+            "Bleach (Sub)",
+            (both as MalMatching.Decision.Confident).item.name
+        )
+    }
+
+    @Test
     fun `nothing usable is not found`() {
         val decision = MalMatching.decide(
             anime("Bleach"),

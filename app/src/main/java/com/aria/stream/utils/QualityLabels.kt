@@ -15,8 +15,36 @@ object QualityLabels {
 
     private val QUALITY_IN_NAME = Regex("""(\d{3,4})\s*p\b""", RegexOption.IGNORE_CASE)
 
+    // Named heights extensions put in the link name instead of a
+    // number ("FHD", "UHD"); same mapping CloudStream's own
+    // getQualityFromName uses, applied here to the whole name.
+    private val NAMED_QUALITY_IN_NAME = Regex(
+        """\b(full\s*hd|uhd|fhd|qhd|hd|sd|4k|2k)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     /** CloudStream's Qualities.Unknown sentinel; never a real height. */
     private const val UNKNOWN_QUALITY = 400
+
+    /**
+     * The height a link name declares, numeric ("480p") or named
+     * ("FHD"), else null. An explicit "400p" in the name is a real
+     * height; only the numeric sentinel 400 means unknown.
+     */
+    fun heightFromName(name: String): Int? {
+        QUALITY_IN_NAME.find(name)?.groupValues?.get(1)?.toIntOrNull()
+            ?.takeIf { it > 0 }?.let { return it }
+        val named = NAMED_QUALITY_IN_NAME.find(name)?.groupValues?.get(1)
+            ?.lowercase()?.replace(Regex("""\s+"""), "") ?: return null
+        return when (named) {
+            "4k", "uhd" -> 2160
+            "qhd", "2k" -> 1440
+            "fhd", "fullhd" -> 1080
+            "hd" -> 720
+            "sd" -> 480
+            else -> null
+        }
+    }
 
     /**
      * The quality text for one stream ("480p"), from its numeric
@@ -24,8 +52,7 @@ object QualityLabels {
      */
     fun qualityText(name: String, resolution: Int): String? {
         if (resolution > 0 && resolution != UNKNOWN_QUALITY) return "${resolution}p"
-        val fromName = QUALITY_IN_NAME.find(name)?.groupValues?.get(1)?.toIntOrNull()
-        return fromName?.takeIf { it > 0 && it != UNKNOWN_QUALITY }?.let { "${it}p" }
+        return heightFromName(name)?.let { "${it}p" }
     }
 
     /** What the small quality button shows: the quality, or a plain word. */

@@ -133,7 +133,13 @@ class ExtensionManager(context: Context) {
         // cancellation (leaving the page, rotation) must not strand
         // a half-swapped install or skip the rollback.
         return@withLock withContext(NonCancellable) {
-            val prepared = withContext(Dispatchers.IO) {
+            // IO failures here (a full disk mid-copy, say) must come
+            // back as Result.failure like every other install error:
+            // callers run in an app scope with no exception handler,
+            // so an escaping IOException would crash the app instead
+            // of showing the failure.
+            val prepared = try {
+                withContext(Dispatchers.IO) {
                 store.extensionsDir.mkdirs()
                 val tmp = File(store.extensionsDir, "download-${System.nanoTime()}.cs3")
                 try {
@@ -193,6 +199,11 @@ class ExtensionManager(context: Context) {
                 } finally {
                     if (tmp.exists()) tmp.delete()
                 }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
             val record = prepared.getOrElse { return@withContext Result.failure(it) }
             val previous = previousRecord
@@ -228,12 +239,23 @@ class ExtensionManager(context: Context) {
                                     backup.delete()
                                 }
                                 target.setReadOnly()
+                            } else if (target.exists()) {
+                                // No backup means the previous file
+                                // was already missing, so the target
+                                // holds only the failed new bytes;
+                                // leaving them would point the
+                                // restored record at a broken file.
+                                target.setWritable(true)
+                                target.delete()
                             }
                         }
                         withContext(Dispatchers.IO) {
                             store.upsertInstalled(previous)
                         }
-                        loadLocked(activity, previous)
+                        // A disabled extension stays disabled: the
+                        // rollback must not load it back as a live
+                        // provider behind the record's back.
+                        if (previous.enabled) loadLocked(activity, previous)
                     } else {
                         // First install: keep the file and record, disabled,
                         // so the UI can show why it failed instead of it
@@ -630,7 +652,13 @@ class ExtensionManager(context: Context) {
          * publish a whole HTML page as a "link" when the file is
          * gone (arb AnimeWitcher: "https://" + the not-found page);
          * those must never reach the quality list, where they only
-         * cycle through failures.
+         * cycle through failures. The same extension also publishes
+         * file-host page URLs (MediaFire /file/…, Streamtape /v/…)
+         * as if they were direct links: syntactically valid, but
+         * they serve an HTML page, so playback dies with a container
+         * error (aria-anime issues #7, #11–#13 on 1.1.7.2). Reject
+         * the known page shapes; direct hosts (download*.mediafire,
+         * dl.krakenfiles, tapecontent) stay untouched.
          */
         fun isPlayableLinkUrl(url: String): Boolean {
             val trimmed = url.trim()
@@ -640,10 +668,19 @@ class ExtensionManager(context: Context) {
             if (trimmed.any { it.isWhitespace() || it == '<' || it == '>' }) {
                 return false
             }
-            val host = runCatching {
-                java.net.URI(trimmed).host
-            }.getOrNull()
-            return !host.isNullOrBlank()
+            val uri = runCatching { java.net.URI(trimmed) }.getOrNull()
+                ?: return false
+            val host = uri.host?.lowercase()
+            if (host.isNullOrBlank()) return false
+            val path = (uri.path ?: "").lowercase()
+            val bareHost = host.removePrefix("www.")
+            return when (bareHost) {
+                "mediafire.com" -> !path.startsWith("/file/")
+                "streamtape.com" ->
+                    !path.startsWith("/v/") && !path.startsWith("/e/")
+                "krakenfiles.com" -> !path.startsWith("/view/")
+                else -> true
+            }
         }
 
         const val DEFAULT_PROVIDER_TIMEOUT_MS: Long = 120_000L
