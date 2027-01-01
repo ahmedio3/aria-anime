@@ -744,13 +744,23 @@ class MovieViewModel(
         val season = tvInfo?.season ?: 0
         val episode = tvInfo?.episode ?: 0
 
-        val progress = if (durationMs > 0L) {
-            positionMs.toFloat() / durationMs.toFloat()
+        val current = continueWatchingStore.continueWatching.value
+        val existing = current.firstOrNull { it.id == mediaId }
+        // Opening an episode reports duration 0 before the stream
+        // loads; that must not erase the duration the shelf already
+        // knows, or its progress bar vanishes until a later play
+        // succeeds. PlaybackPositionStore.put already guards this.
+        val effectiveDurationMs = if (durationMs > 0L) {
+            durationMs
+        } else {
+            existing?.durationMs?.takeIf { it > 0L }
+                ?: PlaybackPositionStore.duration(mediaId)
+        }
+        val progress = if (effectiveDurationMs > 0L) {
+            positionMs.toFloat() / effectiveDurationMs.toFloat()
         } else {
             0f
         }
-        val current = continueWatchingStore.continueWatching.value
-        val existing = current.firstOrNull { it.id == mediaId }
         val seriesEntry = if (isTv) {
             current.firstOrNull { it.mediaType == "tv" && it.parentId == parentId }
         } else {
@@ -878,7 +888,7 @@ class MovieViewModel(
             season = season,
             episode = episode,
             positionMs = positionMs,
-            durationMs = durationMs,
+            durationMs = effectiveDurationMs,
             updatedAt = System.currentTimeMillis(),
             // An existing entry for this same episode may keep its
             // file only while that file is still on disk.

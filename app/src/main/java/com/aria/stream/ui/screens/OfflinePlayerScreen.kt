@@ -676,21 +676,27 @@ fun OfflinePlayerScreen(
         // over the URL spelling. WitAnime serves its HLS playlist
         // as index-v1-a1.txt, and extension-only sniffing sent it
         // to the progressive source, which cannot parse it.
-        val declaredType = videoFile.streamType.lowercase()
-        val isMpd = declaredType == "dash" || declaredType == "mpd" ||
-            resolvedUrl.contains(".mpd") || resolvedUrl.contains("/dash/")
-        val isHls = declaredType == "hls" || declaredType == "m3u8" ||
-            resolvedUrl.contains(".m3u8")
-        if (isMpd) {
-            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
-        } else if (isHls) {
-            mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        // A known declared type decides alone; the URL spelling is
+        // only a fallback, so the mime type and the media source
+        // can never disagree (see StreamKinds).
+        val streamKind = com.aria.stream.utils.StreamKinds
+            .classify(videoFile.streamType, resolvedUrl)
+        when (streamKind) {
+            com.aria.stream.utils.StreamKind.DASH ->
+                mediaItemBuilder.setMimeType(
+                    androidx.media3.common.MimeTypes.APPLICATION_MPD
+                )
+            com.aria.stream.utils.StreamKind.HLS ->
+                mediaItemBuilder.setMimeType(
+                    androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                )
+            com.aria.stream.utils.StreamKind.PROGRESSIVE -> Unit
         }
 
-        val mediaSource = if (isHls) {
+        val mediaSource = if (streamKind == com.aria.stream.utils.StreamKind.HLS) {
             androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(mediaItemBuilder.build())
-        } else if (isMpd) {
+        } else if (streamKind == com.aria.stream.utils.StreamKind.DASH) {
             androidx.media3.exoplayer.dash.DashMediaSource.Factory(dataSourceFactory)
                 .createMediaSource(mediaItemBuilder.build())
         } else {
@@ -1302,7 +1308,12 @@ fun OfflinePlayerScreen(
         }
 
         if (pathToPlay.isNotEmpty()) {
-            // Local file playback
+            // Local file playback. No stream file owns this attempt:
+            // a local error must not be blamed on a stream host left
+            // over from an earlier episode, nor fall through to its
+            // candidates.
+            selectedVideoFile = null
+            availableVideoFiles = emptyList()
             val isContentUri = pathToPlay.startsWith("content://")
             val file = if (isContentUri) null else File(pathToPlay)
             if (isContentUri || (file != null && file.exists())) {
