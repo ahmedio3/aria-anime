@@ -137,6 +137,12 @@ object MultiThreadDownloader {
                 coroutineContext[Job]?.let { activeDownloads.remove(downloadId, it) }
             }
         }
+        // Release the id on completion however the job ends. A lazy job
+        // cancelled between registration and start() never runs its
+        // body, so the finally inside it never fired and the id stayed
+        // registered forever: every later start was silently ignored
+        // and the queue froze on a row that would never finish.
+        job.invokeOnCompletion { activeDownloads.remove(downloadId, job) }
         val existing = activeDownloads.putIfAbsent(downloadId, job)
         if (existing != null && existing !== job) {
             DownloadTrace.note(
@@ -784,7 +790,14 @@ object MultiThreadDownloader {
                                     }
                                     if (gotLength > 0L) {
                                         if (targetFile.exists()) targetFile.delete()
-                                        tmpFile.renameTo(targetFile)
+                                        // A failed rename leaves the segment
+                                        // missing; counting it as done made
+                                        // a hole look like a finished file.
+                                        if (!tmpFile.renameTo(targetFile)) {
+                                            throw Exception(
+                                                "Segment rename failed: $fileName"
+                                            )
+                                        }
                                         synchronized(kindDoneCount) {
                                             kindDoneCount[item.kind]++
                                             kindDoneBytes[item.kind] += gotLength
@@ -1242,26 +1255,33 @@ object MultiThreadDownloader {
             }
         }
 
-        if (progressFile.exists()) {
+        // Offsets are only trusted when each one lies inside its own
+        // part of THIS file; anything else (a previous attempt at a
+        // larger file, a torn write) restarts every part from its
+        // boundary instead of declaring the holes complete.
+        val resumedOffsets = if (progressFile.exists()) {
             try {
-                val lines = progressFile.readLines()
-                if (lines.size == numThreads) {
-                    for (i in 0 until numThreads) {
-                        startOffsets[i] = lines[i].toLong()
-                        val originalStartByte = i * chunkSize
-                        totalDownloaded += (startOffsets[i] - originalStartByte)
-                    }
-                } else {
-                    progressFile.delete()
-                    for (i in 0 until numThreads) startOffsets[i] = i * chunkSize
-                }
+                validatedResumeOffsets(
+                    progressFile.readLines(), numThreads, chunkSize, fileSize
+                )
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException &&
                     e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-                progressFile.delete()
-                for (i in 0 until numThreads) startOffsets[i] = i * chunkSize
+                null
             }
         } else {
+            null
+        }
+        if (resumedOffsets != null) {
+            for (i in 0 until numThreads) {
+                startOffsets[i] = resumedOffsets[i]
+                totalDownloaded += (startOffsets[i] - i * chunkSize)
+            }
+        } else {
+            if (progressFile.exists()) {
+                DownloadTrace.note(downloadId, "resume offsets rejected, restarting parts")
+                progressFile.delete()
+            }
             for (i in 0 until numThreads) startOffsets[i] = i * chunkSize
         }
 
@@ -1292,24 +1312,31 @@ object MultiThreadDownloader {
 
                         var success = false
                         while (retryCount < 4 && !success && isActive) {
+                            // Closed in finally below: a failed attempt used
+                            // to leak the socket and the file handle until
+                            // the GC got to them, eight parts at a time.
+                            var chunkConnection: HttpURLConnection? = null
+                            var input: java.io.InputStream? = null
+                            var output: RandomAccessFile? = null
                             try {
                                 // Once any part has degraded the download, stop this
                                 // part too instead of starting another retry.
                                 if (degrade.get()) {
                                     throw IllegalStateException("degraded to single connection")
                                 }
-                                val chunkConnection = URL(url).openConnection() as HttpURLConnection
-                                chunkConnection.connectTimeout = 15000
-                                chunkConnection.readTimeout = 15000
-                                chunkConnection.setRequestProperty("User-Agent", "okhttp/4.10.0")
-                                headers?.forEach { (k, v) -> chunkConnection.setRequestProperty(k, v) }
+                                chunkConnection = URL(url).openConnection() as HttpURLConnection
+                                val conn = chunkConnection
+                                conn.connectTimeout = 15000
+                                conn.readTimeout = 15000
+                                conn.setRequestProperty("User-Agent", "okhttp/4.10.0")
+                                headers?.forEach { (k, v) -> conn.setRequestProperty(k, v) }
                                 val requestEnd = if (isProxy) {
                                     minOf(endByte, startByte + 4L * 1024 * 1024 - 1)
                                 } else endByte
-                                chunkConnection.setRequestProperty("Range", "bytes=$startByte-$requestEnd")
-                                chunkConnection.connect()
+                                conn.setRequestProperty("Range", "bytes=$startByte-$requestEnd")
+                                conn.connect()
 
-                                val responseCode = chunkConnection.responseCode
+                                val responseCode = conn.responseCode
                                 if (shouldDegrade(responseCode)) {
                                     degrade.set(true)
                                     throw IllegalStateException("throttled ($responseCode)")
@@ -1325,30 +1352,37 @@ object MultiThreadDownloader {
                                     throw Exception("Invalid response code for range: $responseCode")
                                 }
 
-                                val input = chunkConnection.inputStream
-                                val output = RandomAccessFile(outputFile, "rw")
-                                output.seek(startByte)
+                                input = conn.inputStream
+                                val inputStream = input
+                                output = RandomAccessFile(outputFile, "rw")
+                                val outputFileHandle = output
+                                outputFileHandle.seek(startByte)
 
                                 val buffer = ByteArray(64 * 1024)
                                 var bytesRead: Int
                                 var currentOffset = startByte
 
-                                while (input.read(buffer).also { bytesRead = it } != -1) {
+                                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
                                     if (!isActive) {
-                                        input.close()
-                                        output.close()
-                                        chunkConnection.disconnect()
                                         return@async false
                                     }
-                                    output.write(buffer, 0, bytesRead)
-                                    currentOffset += bytesRead
+                                    // Never write past this part's range: a
+                                    // server that ignores the range end (or
+                                    // answers 200 to part 0) would otherwise
+                                    // overwrite the neighbouring part while
+                                    // its owner writes there too.
+                                    val remainingInRange = requestEnd + 1 - currentOffset
+                                    if (remainingInRange <= 0L) break
+                                    val toWrite = minOf(bytesRead.toLong(), remainingInRange).toInt()
+                                    outputFileHandle.write(buffer, 0, toWrite)
+                                    currentOffset += toWrite
                                     startOffsets[i] = currentOffset
                                     // A retry resumes here, never re-reads
                                     // bytes already counted and written.
                                     startByte = currentOffset
 
                                     synchronized(this@MultiThreadDownloader) {
-                                        totalDownloaded += bytesRead
+                                        totalDownloaded += toWrite
 
                                         if (totalDownloaded % (512 * 1024) < 65536) {
                                             try {
@@ -1385,9 +1419,6 @@ object MultiThreadDownloader {
                                         }
                                     }
                                 }
-                                input.close()
-                                output.close()
-                                chunkConnection.disconnect()
                                 if (currentOffset < requestEnd + 1) {
                                     // The connection ended before the chunk did. Keep the
                                     // bytes we have and ask for the rest instead of calling
@@ -1423,6 +1454,12 @@ object MultiThreadDownloader {
                                 if (degrade.get()) break
                                 retryCount++
                                 delay(backoffMs(retryCount, kotlin.random.Random.nextLong(0L, 1000L)))
+                            } finally {
+                                // Best effort: the attempt's own result
+                                // already decided success or failure.
+                                try { input?.close() } catch (_: Exception) { /* already closed */ }
+                                try { output?.close() } catch (_: Exception) { /* already closed */ }
+                                chunkConnection?.disconnect()
                             }
                         }
                         success

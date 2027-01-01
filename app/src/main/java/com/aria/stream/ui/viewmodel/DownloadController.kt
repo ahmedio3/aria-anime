@@ -42,11 +42,25 @@ internal fun completedDownloadFileExists(row: DownloadEntity): Boolean {
     val file = File(path)
     if (!file.exists() || file.length() <= 0L) return false
     return if (path.endsWith(".mpd")) {
-        file.parentFile?.listFiles()?.any { it.name.startsWith("chunk-") } == true
+        dashSegmentsExist(file.parentFile)
     } else {
         true
     }
 }
+
+/**
+ * True when a DASH download folder holds at least one finished segment.
+ * Segment names come from the manifest's SegmentTemplate when it has
+ * one, so they are not necessarily "chunk-…": any non-empty regular
+ * file besides the manifest itself and in-flight ".tmp" files counts.
+ * Requiring the "chunk-" prefix marked template-named downloads as
+ * errors the moment they finished, and as missing files afterwards.
+ */
+internal fun dashSegmentsExist(dir: File?): Boolean =
+    dir?.listFiles()?.any {
+        it.isFile && it.length() > 0L &&
+            it.name != "index.mpd" && !it.name.endsWith(".tmp")
+    } == true
 
 /**
  * Single-queue (one at a time, FIFO) download manager: queueing, pause/resume/delete,
@@ -297,6 +311,12 @@ class DownloadController private constructor(
                 source = resolvedSource
             )
             repository.addDownload(entity)
+            // A fresh row (replacing a paused/error one) starts its
+            // progress accounting from zero, not from the old attempt's
+            // locked total and peak.
+            progressTrackers.remove(downloadId)
+            lastProgressWrite.remove(downloadId)
+            com.aria.stream.utils.DownloadTrace.clear(downloadId)
             // Keep the work's description beside its download, so the
             // downloads page can reopen the right detail page even
             // when this is the first time the work is seen here. The
@@ -369,6 +389,14 @@ class DownloadController private constructor(
             }
             repository.removeDownload(downloadId)
             finalizedDownloads.remove(downloadId)
+            // Per-id state must not outlive the row: a re-download of the
+            // same episode in this process used to start from the deleted
+            // download's locked total and peak progress, and a stale
+            // failure label could describe the new attempt.
+            progressTrackers.remove(downloadId)
+            lastProgressWrite.remove(downloadId)
+            completedAtMillis.remove(downloadId)
+            com.aria.stream.utils.DownloadTrace.clear(downloadId)
             processQueue()
         }
     }
@@ -619,8 +647,7 @@ class DownloadController private constructor(
                     // notification either: the row waits and the queue stops.
                     val onDiskNow = current != null && (if (isDash) {
                         file.exists() && file.length() > 0L &&
-                            (file.parentFile?.listFiles()
-                                ?.any { it.name.startsWith("chunk-") } == true)
+                            dashSegmentsExist(file.parentFile)
                     } else {
                         file.exists() && file.length() > 0L &&
                             (current.totalBytes <= 0L ||
