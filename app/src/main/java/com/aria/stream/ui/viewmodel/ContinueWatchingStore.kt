@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import com.aria.stream.data.local.ContinueWatchingEntity
 import com.aria.stream.data.local.ContinueWatchingItem
 import com.aria.stream.data.local.LocalDataDao
+import com.aria.stream.data.local.PlaybackPositionStore
 import com.aria.stream.utils.CrashReporter
 import com.aria.stream.utils.JsonPrefsBackup
 import kotlinx.coroutines.CoroutineScope
@@ -218,6 +219,7 @@ class ContinueWatchingStore(
     fun mergeCloud(json: String): String? {
         val parsed = parseCloudShelf(json) ?: return null
         val (remoteItems, remoteTombstones) = parsed
+        val localBefore = _continueWatching.value
         val mergedTombstones = pruneTombstones(
             (tombstones.entries + remoteTombstones.entries)
                 .groupBy({ it.key }, { it.value })
@@ -244,6 +246,26 @@ class ContinueWatchingStore(
         } finally {
             applyingCloud = false
         }
+        // The shelf alone does not resume anything: the player reads
+        // its position from PlaybackPositionStore, which a cloud
+        // merge never touched. On a new device the card showed the
+        // account's progress, playback started at zero, and the
+        // opening write then pushed that zero back over the
+        // account's progress. Seed the winning remote positions.
+        val stored = merged.associate { item ->
+            val known = PlaybackPositionStore.positions.value[item.id]
+            item.id to if (known != null) {
+                known.positionMs to known.updatedAt
+            } else {
+                // A legacy-mirror position has no age; report it as
+                // unknown-age so it is never overwritten blindly.
+                PlaybackPositionStore.position(item.id) to 0L
+            }
+        }
+        cloudPositionsToSeed(localBefore, remoteItems, merged, stored)
+            .forEach { item ->
+                PlaybackPositionStore.put(item.id, item.positionMs, item.durationMs)
+            }
         return cloudSnapshotJson()
     }
 
@@ -317,16 +339,21 @@ class ContinueWatchingStore(
                         d.replaceContinueWatching(entities(_continueWatching.value))
                     } else {
                         _continueWatching.value = shape(rows.map {
+                            // Episode identity from the id itself, as
+                            // in the JSON and cloud loads.
+                            val tvInfo = MediaIds.parseTvMediaId(it.id)
                             ContinueWatchingItem(
                                 id = MediaIds.canonicalMediaId(it.id),
-                                parentId = MediaIds.parentMediaId(it.parentId),
+                                parentId = tvInfo?.parentId
+                                    ?: MediaIds.parentMediaId(it.parentId),
                                 title = it.title,
                                 episodeTitle = it.episodeTitle,
                                 posterPath = it.posterPath,
                                 imagePath = it.imagePath,
-                                mediaType = it.mediaType,
-                                season = it.season,
-                                episode = it.episode,
+                                mediaType = if (tvInfo != null) "tv"
+                                else it.mediaType,
+                                season = tvInfo?.season ?: it.season,
+                                episode = tvInfo?.episode ?: it.episode,
                                 positionMs = it.positionMs,
                                 durationMs = it.durationMs,
                                 updatedAt = it.updatedAt,
@@ -445,29 +472,77 @@ internal fun mergeContinueWatching(
     )
 }
 
+/**
+ * Which merged entries must seed the resume-position store: the
+ * ones the account copy won, so a new device resumes where the
+ * account left off instead of at zero. A local winner seeds
+ * nothing (its position is already this device's), and a stored
+ * position is only replaced when it is absent or provably older
+ * than the winning entry — a legacy-mirror position carries no
+ * age (updatedAt 0) and is never overwritten on a guess.
+ * [stored] maps media id to (positionMs, updatedAt).
+ */
+internal fun cloudPositionsToSeed(
+    local: List<ContinueWatchingItem>,
+    remote: List<ContinueWatchingItem>,
+    merged: List<ContinueWatchingItem>,
+    stored: Map<String, Pair<Long, Long>>
+): List<ContinueWatchingItem> {
+    val localByKey = local.associateBy { continueWatchingKey(it) }
+    val remoteByKey = remote.associateBy { continueWatchingKey(it) }
+    return merged.filter { item ->
+        if (item.positionMs <= 0L) return@filter false
+        val key = continueWatchingKey(item)
+        val remoteEntry = remoteByKey[key] ?: return@filter false
+        if (remoteEntry.id != item.id || remoteEntry.updatedAt != item.updatedAt) {
+            return@filter false
+        }
+        val localEntry = localByKey[key]
+        if (localEntry != null && localEntry.updatedAt >= item.updatedAt) {
+            return@filter false
+        }
+        val (storedPosition, storedUpdatedAt) = stored[item.id] ?: (0L to 0L)
+        storedPosition <= 0L ||
+            (storedUpdatedAt in 1 until item.updatedAt)
+    }
+}
+
 /** Parses the account shelf JSON; null when it is not that shape. */
 internal fun parseCloudShelf(
     json: String
 ): Pair<List<ContinueWatchingItem>, Map<String, Long>>? = try {
     val root = org.json.JSONObject(json)
-    val arr = root.optJSONArray("items") ?: org.json.JSONArray()
+    // A shelf document always carries items (and deleted). Anything
+    // else — an items field of the wrong type, a document with
+    // neither key — is unusable, not an empty shelf: treating it as
+    // empty would let the caller push this device over the account.
+    if (!root.has("items") && !root.has("deleted")) return null
+    val arr = root.optJSONArray("items")
+        ?: if (root.has("items")) return null else org.json.JSONArray()
     val items = mutableListOf<ContinueWatchingItem>()
     for (i in 0 until arr.length()) {
         val obj = arr.optJSONObject(i) ?: continue
         val id = obj.optString("id", "")
         val parentId = obj.optString("parentId", "")
         if (id.isEmpty() || parentId.isEmpty()) continue
+        // Same identity normalization the JSON load applies: an
+        // episode id says season/episode itself, whatever mediaType
+        // an older or other client stored beside it. Without it the
+        // entry keyed as a film, coexisted with the series entry,
+        // and could not be removed as an episode.
+        val tvInfo = MediaIds.parseTvMediaId(id)
         items.add(
             ContinueWatchingItem(
                 id = MediaIds.canonicalMediaId(id),
-                parentId = MediaIds.parentMediaId(parentId),
+                parentId = tvInfo?.parentId ?: MediaIds.parentMediaId(parentId),
                 title = obj.optString("title", ""),
                 episodeTitle = obj.optString("episodeTitle", ""),
                 posterPath = obj.optString("posterPath", ""),
                 imagePath = obj.optString("imagePath", ""),
-                mediaType = obj.optString("mediaType", "movie"),
-                season = obj.optInt("season", 0),
-                episode = obj.optInt("episode", 0),
+                mediaType = if (tvInfo != null) "tv"
+                else obj.optString("mediaType", "movie"),
+                season = tvInfo?.season ?: obj.optInt("season", 0),
+                episode = tvInfo?.episode ?: obj.optInt("episode", 0),
                 positionMs = obj.optLong("positionMs", 0L),
                 durationMs = obj.optLong("durationMs", 0L),
                 updatedAt = obj.optLong("updatedAt", 0L),

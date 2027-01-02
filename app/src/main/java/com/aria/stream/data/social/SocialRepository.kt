@@ -416,18 +416,26 @@ object SocialRepository {
         }
     }
 
-    suspend fun pullContinueWatching(): String? {
-        val user = FirebaseAuth.getInstance().currentUser ?: return null
+    /**
+     * The account shelf, distinguishing "no document yet" (success,
+     * null) from "the fetch failed" (failure): the caller pushes
+     * this device's shelf over an absent document, and doing that
+     * after a failed fetch would erase the other device's shelf
+     * and its deletion tombstones from the account.
+     */
+    suspend fun pullContinueWatching(): Result<String?> {
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: return Result.failure(IllegalStateException("signed out"))
         return try {
             val doc = db.collection(USERS).document(user.uid)
                 .collection(WATCH_STATS).document(CONTINUE_DOC)
                 .get()
                 .await()
-            doc.getString("json")?.takeIf { it.isNotBlank() }
+            Result.success(doc.getString("json")?.takeIf { it.isNotBlank() })
         } catch (caught: Exception) {
             if (caught is kotlinx.coroutines.CancellationException &&
                 caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
-            null
+            Result.failure(caught)
         }
     }
 

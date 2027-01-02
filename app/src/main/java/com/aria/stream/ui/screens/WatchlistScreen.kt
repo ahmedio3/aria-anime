@@ -36,7 +36,6 @@ import com.aria.stream.ui.components.pressClickable
 import com.aria.stream.ui.components.shareShowUrl
 import com.aria.stream.ui.components.navigation.AriaSegmented
 import com.aria.stream.ui.viewmodel.MovieViewModel
-import com.aria.stream.utils.WorkKeys
 import com.aria.stream.utils.itemsByKey
 import com.aria.stream.utils.watchStatusLabel
 import kotlinx.coroutines.launch
@@ -283,22 +282,25 @@ fun WatchlistScreen(
                                 onToggleMyList = { removeWithUndo(item) },
                                 onShare = {
                                     when {
-                                        item.id.startsWith("ext_mal") ->
+                                        // Only a positive MAL id has a
+                                        // share page; a Kitsu-only work
+                                        // (negative id) and legacy rows
+                                        // have no link to share.
+                                        item.id.startsWith("ext_mal") &&
+                                            (item.id.removePrefix("ext_mal")
+                                                .toIntOrNull() ?: 0) > 0 ->
                                             pendingShare = PendingShare(
                                                 item.title,
                                                 item.id.removePrefix("ext_mal"),
                                                 "mal"
                                             )
-                                        item.id.startsWith("ext_") ->
+                                        item.id.startsWith("ext_") &&
+                                            !item.id.startsWith("ext_mal") ->
                                             com.aria.stream.ui.components
                                                 .shareExtensionWork(
                                                     context, item.title, item.id
                                                 )
-                                        else -> pendingShare = PendingShare(
-                                            item.title,
-                                            WorkKeys.rawId(item.id).removePrefix("mb_"),
-                                            item.mediaType
-                                        )
+                                        else -> Unit
                                     }
                                 },
                                 onStatusClick = { statusTarget = item }

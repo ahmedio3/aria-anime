@@ -28,8 +28,11 @@ fun StatusPickerSheet(
      * "make default" action, which would mean nothing there.
      */
     showDefaultOption: Boolean = true,
-    /** True for a series: «تم» also marks every episode watched. */
-    isTvSeries: Boolean = false
+    /**
+     * Kept for callers; «تم» no longer claims to mark episodes
+     * watched, because nothing behind it does.
+     */
+    @Suppress("UNUSED_PARAMETER") isTvSeries: Boolean = false
 ) {
 
     AriaSheet(
@@ -72,10 +75,11 @@ fun StatusPickerSheet(
 
             StatusOption(
                 label = "تم",
-                subtitle = if (isTvSeries)
-                    "شاهدته بالكامل، وستُعلَّم كل حلقاته كمشاهدة"
-                else
-                    "شاهدته بالكامل",
+                // No episode-marking happens behind this choice
+                // (markAllEpisodesAsWatched has no caller and only
+                // touches rows that already exist), so the subtitle
+                // must not promise it.
+                subtitle = "شاهدته بالكامل",
                 icon = AriaIcons.CheckmarkCircle,
                 color = Color(0xFF32A852),
                 isDefault = currentDefault == "COMPLETED",

@@ -549,12 +549,32 @@ class MovieViewModel(
             authUidFlow().collectLatest { uid ->
                 if (uid == null) return@collectLatest
                 var lastPushed: String? = null
+                // No push of any kind until the account copy is known:
+                // a failed fetch or an unparsable document used to be
+                // treated as "no account shelf", and this device's
+                // shelf was pushed over the other device's entries
+                // and tombstones. The live listener below can still
+                // settle it if the fetch failed.
+                var syncReady = false
                 try {
-                    val remote = SocialRepository.pullContinueWatching()
+                    val pull = SocialRepository.pullContinueWatching()
+                    val remote = pull.getOrNull()
                     val merged = remote?.let { continueWatchingStore.mergeCloud(it) }
-                    val snapshot = merged ?: continueWatchingStore.cloudSnapshotJson()
-                    if (SocialRepository.pushContinueWatching(snapshot)) {
-                        lastPushed = snapshot
+                    when (initialSyncAction(pull.isFailure, remote, merged)) {
+                        InitialSyncAction.PUSH_LOCAL -> {
+                            syncReady = true
+                            val snapshot = continueWatchingStore.cloudSnapshotJson()
+                            if (SocialRepository.pushContinueWatching(snapshot)) {
+                                lastPushed = snapshot
+                            }
+                        }
+                        InitialSyncAction.PUSH_MERGED -> {
+                            syncReady = true
+                            if (SocialRepository.pushContinueWatching(merged!!)) {
+                                lastPushed = merged
+                            }
+                        }
+                        InitialSyncAction.HOLD -> Unit
                     }
                 } catch (caught: Exception) {
                     if (caught is kotlinx.coroutines.CancellationException &&
@@ -567,6 +587,7 @@ class MovieViewModel(
                             if (json == null || json == lastPushed) return@collect
                             val merged = continueWatchingStore.mergeCloud(json)
                                 ?: return@collect
+                            syncReady = true
                             if (merged != json &&
                                 SocialRepository.pushContinueWatching(merged)
                             ) {
@@ -583,6 +604,10 @@ class MovieViewModel(
                 // every few seconds but a deletion lands promptly.
                 continueWatchingStore.continueWatching.collectLatest {
                     delay(3_000L)
+                    // Held until the account copy is known (above):
+                    // the merged shelf replaces this value when it
+                    // lands, and that change pushes then.
+                    if (!syncReady) return@collectLatest
                     val snapshot = continueWatchingStore.cloudSnapshotJson()
                     if (snapshot != lastPushed &&
                         SocialRepository.pushContinueWatching(snapshot)
@@ -1023,6 +1048,27 @@ class MovieViewModel(
 
     /** Re-checks completed downloads against the disk when the screen opens. */
     fun verifyCompletedFiles() = downloadController.verifyCompletedFiles()
+}
+
+/** What the first shelf sync of a session may push, if anything. */
+internal enum class InitialSyncAction { PUSH_LOCAL, PUSH_MERGED, HOLD }
+
+/**
+ * Only a confirmed-absent account document may be replaced by this
+ * device's shelf, and only a merged shelf may replace a present
+ * one. A failed fetch or an unparsable document holds every push:
+ * the account copy it could not read may hold another device's
+ * entries and deletion tombstones.
+ */
+internal fun initialSyncAction(
+    pullFailed: Boolean,
+    remoteJson: String?,
+    mergedJson: String?
+): InitialSyncAction = when {
+    pullFailed -> InitialSyncAction.HOLD
+    remoteJson == null -> InitialSyncAction.PUSH_LOCAL
+    mergedJson == null -> InitialSyncAction.HOLD
+    else -> InitialSyncAction.PUSH_MERGED
 }
 
 class ViewModelFactory(private val application: Application) : ViewModelProvider.Factory {

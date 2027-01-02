@@ -21,8 +21,14 @@ object ShareLinks {
     fun webUrl(mediaType: String, id: String): String =
         if (mediaType == "mal") malWebUrl(id.toIntOrNull() ?: 0) else ""
 
-    /** https://<host>/anime/show/mal/<malId> — only a positive MAL id is shareable. */
-    fun malWebUrl(malId: Int): String = "https://$HOST/anime/show/mal/$malId"
+    /**
+     * https://<host>/anime/show/mal/<malId> — only a positive MAL id
+     * is shareable. A Kitsu-only work carries a negative id and has
+     * no MAL page; building the URL anyway produced a dead link
+     * (.../mal/-123) that this file's own parser refuses to open.
+     */
+    fun malWebUrl(malId: Int): String =
+        if (malId > 0) "https://$HOST/anime/show/mal/$malId" else ""
 
     /**
      * aria-anime://ext?provider=<provider>&url=<detail url> — an extension
