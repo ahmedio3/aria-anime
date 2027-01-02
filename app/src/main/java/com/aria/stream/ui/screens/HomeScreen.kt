@@ -85,9 +85,18 @@ fun HomeScreen(
     // Until Room's first watchlist emission lands the list only
     // looks empty; gating on it stops the empty/offline block (and
     // the banner swap) flashing at every cold start.
-    val showOfflineState = watchlistSettled && noLocalContent &&
+    // MAL rails already loaded are content too: losing the network
+    // after they landed must not drop the big offline block on top
+    // of them just because nothing is saved locally.
+    val hasMalContent = listOf(
+        malFeaturedState, malTopRatedState, malPopularState
+    ).any {
+        (it as? RequestState.Success)?.data?.isNotEmpty() == true
+    }
+    val hasAnyContent = !noLocalContent || hasMalContent
+    val showOfflineState = watchlistSettled && !hasAnyContent &&
         (!online || malFailed)
-    val showOfflineBanner = watchlistSettled && !noLocalContent &&
+    val showOfflineBanner = watchlistSettled && hasAnyContent &&
         (!online || malFailed)
     val retryHome = {
         // A tap on retry is a real attempt, whatever the monitor believes.

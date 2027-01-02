@@ -1379,7 +1379,7 @@ internal fun MalSourceSheet(
             }
             states[provider.providerName] = verified
             if (verified is ProviderState.Matched) {
-                playFrom(provider, verified, download = false)
+                playFrom(provider, verified, download = directDownload)
             }
         }
     }

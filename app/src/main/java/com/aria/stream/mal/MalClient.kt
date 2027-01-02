@@ -343,13 +343,24 @@ object MalClient {
         }
         // An empty answer may be a hiccup, not the truth; caching
         // it would pin «no episodes» for the whole session.
-        val sorted = all.sortedBy { it.number }
+        val sorted = normalizeEpisodes(all)
         return if (sorted.isEmpty()) {
             Result.success(sorted)
         } else {
             cacheEpisodes(malId, sorted)
         }
     }
+
+    /**
+     * Kitsu pages can repeat an episode number (a special filed
+     * under the same number, a page boundary shifting): the detail
+     * list keys rows by number, so a repeat would crash the list.
+     * First copy wins, order by number.
+     */
+    internal fun normalizeEpisodes(
+        episodes: List<MalEpisode>,
+    ): List<MalEpisode> =
+        episodes.sortedBy { it.number }.distinctBy { it.number }
 
     private fun numbered(count: Int): List<MalEpisode> =
         (1..count).map { MalEpisode(it, null, null, null) }

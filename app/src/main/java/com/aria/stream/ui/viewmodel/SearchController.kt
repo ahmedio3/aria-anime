@@ -72,6 +72,10 @@ class SearchController(
     private val _searchLoadMoreError = MutableStateFlow<String?>(null)
     val searchLoadMoreError: StateFlow<String?> = _searchLoadMoreError.asStateFlow()
     private var extensionSearchPage = 1
+    /** Which extension entry the shown extension results belong to:
+     *  another provider's results must not stay on screen under a
+     *  new provider's name while its search loads. */
+    private var extensionResultsMode: String? = null
     private var malSearchOffset = 0
 
     // Floating search active state
@@ -163,12 +167,17 @@ class SearchController(
         lastExecutedSearch = null
     }
 
-    private fun keepingPrevious(mode: String): Boolean = when (mode) {
-        "mal" -> (_malSearchResults.value as? RequestState.Success)
-            ?.data?.isNotEmpty() == true
-        else -> (_extensionSearchResults.value
-            as? RequestState.Success)?.data?.isNotEmpty() == true
-    }
+    private fun keepingPrevious(mode: String): Boolean =
+        keepingPreviousResults(
+            mode = mode,
+            resultsMode = extensionResultsMode,
+            hasResults = when (mode) {
+                "mal" -> (_malSearchResults.value
+                    as? RequestState.Success)?.data?.isNotEmpty() == true
+                else -> (_extensionSearchResults.value
+                    as? RequestState.Success)?.data?.isNotEmpty() == true
+            },
+        )
 
     private fun publishLoading(mode: String) {
         when (mode) {
@@ -262,6 +271,7 @@ class SearchController(
                         .onSuccess { items ->
                             _extensionSearchResults.value =
                                 RequestState.Success(items)
+                            extensionResultsMode = mode
                             _searchHasNext.value = items.isNotEmpty()
                         }
                         .onFailure { error ->
@@ -347,6 +357,7 @@ class SearchController(
                             .distinctBy { it.url }
                         _extensionSearchResults.value =
                             RequestState.Success(merged)
+                        extensionResultsMode = mode
                         // A page that added nothing new is the last
                         // one, however it answered.
                         _searchHasNext.value =
@@ -420,6 +431,15 @@ class SearchController(
         }
     }
 }
+
+/** Previous results stay on screen while a refresh loads only
+ *  when they belong to the same entry: MAL has one entry, but an
+ *  extension's results under another extension's name would lie. */
+internal fun keepingPreviousResults(
+    mode: String,
+    resultsMode: String?,
+    hasResults: Boolean,
+): Boolean = hasResults && (mode == "mal" || mode == resultsMode)
 
 /** Typing pause before the instant search fires, per entry. */
 internal fun searchDebounceMillis(mode: String): Long =
