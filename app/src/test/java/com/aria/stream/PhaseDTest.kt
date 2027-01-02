@@ -371,7 +371,7 @@ class PhaseDTest {
     /** The position store is a process singleton; tests start it clean. */
     private fun resetPlaybackPositionStore() {
         val clazz = PlaybackPositionStore::class.java
-        for (field in listOf("playerPrefs", "mainPrefs", "dao")) {
+        for (field in listOf("playerPrefs", "appContext", "dao")) {
             clazz.getDeclaredField(field).apply {
                 isAccessible = true
                 set(PlaybackPositionStore, null)
