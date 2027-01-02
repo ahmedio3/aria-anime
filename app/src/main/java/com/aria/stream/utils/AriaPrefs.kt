@@ -115,8 +115,12 @@ object AriaPrefs {
     fun get(context: Context): SharedPreferences {
         val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(PrefsKeys.LEGACY_COPIED, false)) {
-            copyLegacy(context, prefs)
-            prefs.edit().putBoolean(PrefsKeys.LEGACY_COPIED, true).apply()
+            // The flag is set only when the copy actually landed:
+            // marking a failed copy as done would orphan the old
+            // file's settings forever, with no retry on later runs.
+            if (copyLegacy(context, prefs)) {
+                prefs.edit().putBoolean(PrefsKeys.LEGACY_COPIED, true).apply()
+            }
         }
         // Retired choice: floating menus always match the back
         // button, so an old saved value must never resurrect it.
@@ -128,11 +132,12 @@ object AriaPrefs {
         return prefs
     }
 
-    private fun copyLegacy(context: Context, prefs: SharedPreferences) {
-        try {
+    /** True when there was nothing to copy or the copy committed. */
+    private fun copyLegacy(context: Context, prefs: SharedPreferences): Boolean {
+        return try {
             val legacy = context.getSharedPreferences(PrefsKeys.FILE_LEGACY_MAIN, Context.MODE_PRIVATE)
             val values = legacy.all
-            if (values.isEmpty()) return
+            if (values.isEmpty()) return true
             prefs.edit().apply {
                 values.forEach { (key, value) ->
                     when (value) {
@@ -144,11 +149,12 @@ object AriaPrefs {
                         is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
                     }
                 }
-            }.apply()
+            }.commit()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
             CrashReporter.nonFatal(context, e, "legacy preferences copy")
+            false
         }
     }
 }

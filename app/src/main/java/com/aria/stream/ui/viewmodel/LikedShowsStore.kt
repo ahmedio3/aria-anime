@@ -82,7 +82,7 @@ class LikedShowsStore(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.LIKED_SHOWS, raw, e)
+            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.LIKED_SHOWS, raw, e, emptyValue = "[]")
             emptyList()
         }
     }

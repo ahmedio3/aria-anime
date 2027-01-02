@@ -85,7 +85,7 @@ class RecentHistoryStore(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.RECENT_SEARCH_QUERIES, json, e)
+            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.RECENT_SEARCH_QUERIES, json, e, emptyValue = "[]")
             emptyList()
         }
     }
@@ -162,7 +162,7 @@ class RecentHistoryStore(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.RECENT_VIEWED_SHOWS, json, e)
+            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.RECENT_VIEWED_SHOWS, json, e, emptyValue = "[]")
             emptyList()
         }
     }

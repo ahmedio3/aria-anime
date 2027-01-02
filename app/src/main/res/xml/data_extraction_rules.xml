@@ -1,19 +1,27 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Data extraction rules for API 31+.
+   Cloud backup: everything is included by default; the exclusions
+   keep the copy inside the 25 MB quota. Downloaded videos,
+   installed extension code, saved images and downloaded update
+   APKs are large or re-downloadable, and one downloaded episode
+   alone would push the whole backup over the quota and silently
+   lose the backup of the settings, the database, My List and
+   continue watching.
+   Device-to-device transfer has no such quota, so saved images
+   still move to the new phone; downloads, extension code and
+   update APKs stay behind and are fetched again on the new device.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="extensions/" />
+        <exclude domain="file" path="saved_images/" />
+        <exclude domain="external" path="updates/" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="extensions/" />
+        <exclude domain="external" path="updates/" />
     </device-transfer>
-    -->
 </data-extraction-rules>

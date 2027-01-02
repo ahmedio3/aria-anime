@@ -31,6 +31,11 @@ object JsonPrefsBackup {
         key: String,
         raw: String?,
         error: Throwable,
+        // The shape the owning store expects ("{}" or "[]"). Guessing
+        // it from the damaged text could rewrite the same wrong shape
+        // forever: a "[]" under an object key fails every later load
+        // and never heals.
+        emptyValue: String? = null,
         report: (Throwable, String) -> Unit = { throwable, note ->
             CrashReporter.nonFatal(throwable, note)
         }
@@ -38,19 +43,36 @@ object JsonPrefsBackup {
         if (raw.isNullOrBlank()) return null
 
         val backupKey = backupKey(key)
-        val alreadyPreserved = prefs.getString(backupKey, null) == raw
+        val alreadyPreserved = try {
+            prefs.getString(backupKey, null) == raw
+        } catch (typeError: ClassCastException) {
+            // A backup key restored with another type must not crash
+            // the load that is already recovering from corruption.
+            Log.w(TAG, "corrupt prefs backup for $key has wrong type", typeError)
+            false
+        }
         try {
-            if (!alreadyPreserved) {
-                // commit(), not apply(): this copy is the only thing standing
-                // between a damaged blob and the next save overwriting it.
-                prefs.edit().putString(backupKey, raw).commit()
+            // One editor, one commit(): the preserved copy and the
+            // self-healed live key land together or not at all.
+            // commit(), not apply(): this copy is the only thing
+            // standing between a damaged blob and the next save
+            // overwriting it. Leaving the damaged value in place
+            // made every later load fail and report the same
+            // corruption again (aria-anime#9/#10); the backup keeps
+            // the evidence. A failed commit returns false without
+            // throwing, so its result is checked: when the copy did
+            // not reach disk the live key is put back, and the next
+            // load retries the preservation instead of the damaged
+            // value being silently replaced by the empty shape.
+            val empty = emptyValue
+                ?: if (raw.trimStart().startsWith("{")) "{}" else "[]"
+            val editor = prefs.edit()
+            if (!alreadyPreserved) editor.putString(backupKey, raw)
+            editor.putString(key, empty)
+            if (!editor.commit()) {
+                Log.w(TAG, "could not preserve corrupt prefs value for $key")
+                prefs.edit().putString(key, raw).apply()
             }
-            // Self-heal the live key once the damaged value is safely
-            // preserved beside it. Leaving it in place made every
-            // later load fail and report the same corruption again
-            // (aria-anime#9/#10); the backup keeps the evidence.
-            val empty = if (raw.trimStart().startsWith("{")) "{}" else "[]"
-            prefs.edit().putString(key, empty).commit()
         } catch (backupError: Exception) {
             Log.w(TAG, "could not preserve corrupt prefs value for $key", backupError)
         }

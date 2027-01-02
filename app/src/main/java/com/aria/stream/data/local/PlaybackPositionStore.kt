@@ -36,6 +36,12 @@ object PlaybackPositionStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val roomMutex = Mutex()
 
+    // Write order per media id: launched writes do not take
+    // roomMutex in launch order, so an older position could land
+    // in Room after a newer one and win on the next start.
+    private val writeSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val latestSeqById = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     @Volatile
     private var playerPrefs: SharedPreferences? = null
 
@@ -143,8 +149,11 @@ object PlaybackPositionStore {
             if (durationMs > 0L) putLong(PrefsKeys.playerDuration(mediaId), durationMs)
         }?.apply()
         val d = dao ?: return
+        val seq = writeSeq.incrementAndGet()
+        latestSeqById[mediaId] = seq
         scope.launch {
             roomMutex.withLock {
+                if (latestSeqById[mediaId] != seq) return@withLock
                 try {
                     d.upsertPlaybackPosition(entry)
                 } catch (e: Exception) {
@@ -240,6 +249,12 @@ object PlaybackPositionStore {
         for (row in rows) {
             if (row.mediaId in mutated) continue
             val existing = next[row.mediaId]
+            // A dated row never replaces a newer dated entry; the
+            // legacy mirror carries no date (0) and keeps its
+            // documented never-older standing.
+            if (existing != null && existing.updatedAt > 0L &&
+                row.updatedAt in 1 until existing.updatedAt
+            ) continue
             // A row with no duration must not erase a duration already known.
             next[row.mediaId] = if (row.durationMs <= 0L && existing != null) {
                 row.copy(durationMs = existing.durationMs)

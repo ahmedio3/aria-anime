@@ -877,9 +877,12 @@ fun PlaybackDownloadSettingsScreen(
                 "تُفتح الحلقة بهذه الإضافة مباشرة في وضع الإضافة الافتراضية."
             },
             options = animeProviders.map { providerLabel(it) },
+            // No coercion to 0: when the stored default is not
+            // installed, nothing here is the current choice, and
+            // marking the first row would claim otherwise.
             selectedIndex = animeProviders.indexOfFirst {
                 it.providerName.equals(defaultProvider, ignoreCase = true)
-            }.coerceAtLeast(0),
+            },
             onSelect = { index ->
                 val provider = animeProviders[index]
                 com.aria.stream.utils.SourceSettings

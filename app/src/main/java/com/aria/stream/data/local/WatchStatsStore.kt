@@ -180,6 +180,12 @@ class WatchStatsStore(
 
     private val roomMutex = Mutex()
 
+    // Snapshot order for Room writes: launched writes do not take
+    // roomMutex in launch order, so a stale snapshot could replace
+    // a newer one in the tables and be loaded back next start.
+    private val roomWriteSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private var roomWrittenSeq = 0L
+
     /** Set by any change; a late Room load must not overwrite newer state. */
     @Volatile
     private var mutatedBeforeRoomLoad = false
@@ -221,7 +227,7 @@ class WatchStatsStore(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            JsonPrefsBackup.preserveCorrupt(prefs, KEY, raw, e)
+            JsonPrefsBackup.preserveCorrupt(prefs, KEY, raw, e, emptyValue = "{}")
             JSONObject()
         }
     }
@@ -451,10 +457,16 @@ class WatchStatsStore(
     private fun writeToRoom(snapshot: String) {
         val d = dao ?: return
         val s = scope ?: return
-        s.launch {
+        val seq = roomWriteSeq.incrementAndGet()
+        // IO explicitly: the passed scope is viewModelScope (Main),
+        // and parsing/decomposing the whole blob there every ~10s
+        // of playback is exactly what persist() avoids.
+        s.launch(Dispatchers.IO) {
             roomMutex.withLock {
+                if (seq <= roomWrittenSeq) return@withLock
                 try {
                     d.replaceWatchStats(WatchStatsTables.decompose(JSONObject(snapshot)))
+                    roomWrittenSeq = seq
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException &&
                         e !is kotlinx.coroutines.TimeoutCancellationException) throw e

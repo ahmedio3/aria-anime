@@ -111,7 +111,7 @@ class ContinueWatchingStore(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException &&
                 e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.CONTINUE_WATCHING, json, e)
+            JsonPrefsBackup.preserveCorrupt(sharedPrefs, PrefsKeys.CONTINUE_WATCHING, json, e, emptyValue = "[]")
             emptyList()
         }
     }
