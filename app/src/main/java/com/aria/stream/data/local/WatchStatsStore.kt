@@ -444,11 +444,13 @@ class WatchStatsStore(
     private fun persistNow() {
         // Dual-write this release: the blob mirror stays current beside the
         // Room tables, so rolling back to the previous build loses nothing.
-        val snapshot = synchronized(dataLock) {
-            val text = data.toString()
-            _stats.value = buildStats(data)
-            text
-        }
+        // Only the serialize needs the lock. Building the totals
+        // (up to 800 sessions, every title) under it made the
+        // player's next progress report on Main wait behind the
+        // whole build; building from the snapshot text outside
+        // the lock keeps that wait to the serialize alone.
+        val snapshot = synchronized(dataLock) { data.toString() }
+        _stats.value = buildStats(JSONObject(snapshot))
         prefs.edit().putString(KEY, snapshot).apply()
         writeToRoom(snapshot)
     }

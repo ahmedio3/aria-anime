@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aria.stream.data.local.MovieDatabase
 import com.aria.stream.data.local.SavedImageEntity
@@ -131,7 +132,8 @@ fun ImageViewerScreen(
     // single page. The pager starts on the image that was tapped.
     val savedImages = if (localPath.isNotBlank()) {
         val db = remember { MovieDatabase.getDatabase(context) }
-        db.movieDao.getSavedImages().collectAsState(initial = emptyList()).value
+        db.movieDao.getSavedImages()
+            .collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else {
         emptyList()
     }

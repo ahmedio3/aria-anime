@@ -45,8 +45,13 @@ object PlaybackPositionStore {
     @Volatile
     private var playerPrefs: SharedPreferences? = null
 
+    // Only migrateIfNeeded needs the main prefs file, and it runs
+    // on IO. Resolving it in init would read AriaPrefs on the
+    // caller's thread — Application.onCreate, i.e. Main — and the
+    // first read waits for the whole file (watch-stats blob and
+    // all) to parse before the first frame.
     @Volatile
-    private var mainPrefs: SharedPreferences? = null
+    private var appContext: Context? = null
 
     @Volatile
     private var dao: LocalDataDao? = null
@@ -64,8 +69,8 @@ object PlaybackPositionStore {
         synchronized(this) {
             if (playerPrefs != null) return
             val app = context.applicationContext
+            appContext = app
             playerPrefs = app.getSharedPreferences(PrefsKeys.FILE_PLAYER, Context.MODE_PRIVATE)
-            mainPrefs = com.aria.stream.utils.AriaPrefs.get(app)
             dao = MovieDatabase.getDatabase(app).localDataDao
         }
         scope.launch {
@@ -140,6 +145,21 @@ object PlaybackPositionStore {
             durationMs = knownDuration,
             updatedAt = System.currentTimeMillis()
         )
+        // The player tick reports the same position twice — once
+        // directly, once through updatePlaybackProgress — so every
+        // save used to copy the whole positions map, rewrite the
+        // player_prefs file and upsert Room twice. An identical
+        // rewrite of an id this process already wrote changes
+        // nothing anywhere; ids not yet written still go through,
+        // so a first put still heals the legacy mirror.
+        val existing = _positions.value[mediaId]
+        if (existing != null &&
+            existing.positionMs == entry.positionMs &&
+            existing.durationMs == entry.durationMs &&
+            synchronized(mutatedIds) { mediaId in mutatedIds }
+        ) {
+            return
+        }
         synchronized(mutatedIds) { mutatedIds.add(mediaId) }
         _positions.value = _positions.value + (mediaId to entry)
         // Dual-write the legacy mirror this release, so a rollback to the
@@ -187,7 +207,8 @@ object PlaybackPositionStore {
      */
     suspend fun migrateIfNeeded(shelf: List<ContinueWatchingItem>): Boolean {
         val d = dao ?: return false
-        val prefs = mainPrefs ?: return false
+        val app = appContext ?: return false
+        val prefs = com.aria.stream.utils.AriaPrefs.get(app)
         if (prefs.getBoolean(PrefsKeys.ROOM_MIGRATED_POSITIONS, false)) return true
         return roomMutex.withLock {
             if (prefs.getBoolean(PrefsKeys.ROOM_MIGRATED_POSITIONS, false)) {

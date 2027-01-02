@@ -78,7 +78,7 @@ object MalClient {
     private val episodesCache = LinkedHashMap<Int, List<MalEpisode>>()
 
     /** MAL id (or negative Kitsu id when unmapped) to Kitsu id. */
-    private val kitsuIdByMalId = HashMap<Int, Int>()
+    private val kitsuIdByMalId = LinkedHashMap<Int, Int>()
 
     class MalException(message: String, cause: Throwable? = null) :
         Exception(message, cause)
@@ -391,7 +391,10 @@ object MalClient {
                 .firstOrNull { it.path("type").asText() == "anime" }
             val kitsuId = anime?.path("id")?.asText("")?.toIntOrNull()
                 ?: throw MalException("هذا العمل غير موجود في كتالوج الأنمي")
-            synchronized(kitsuIdByMalId) { kitsuIdByMalId[malId] = kitsuId }
+            synchronized(kitsuIdByMalId) {
+                kitsuIdByMalId[malId] = kitsuId
+                trim(kitsuIdByMalId)
+            }
             kitsuId
         }
     }
@@ -451,7 +454,42 @@ object MalClient {
         return Result.success(order)
     }
 
+    // The disk cache lives in the main prefs file, which is also
+    // parsed whole at cold start and rewritten whole on every
+    // apply. Expired entries for works never revisited used to
+    // stay in it forever; they are pruned once per process.
+    @Volatile
+    private var relationsCachePruned = false
+
+    internal fun expiredRelationsKeys(
+        entries: Map<String, *>,
+        nowMs: Long,
+    ): List<String> = entries.entries.mapNotNull { (key, value) ->
+        if (!key.startsWith(PrefsKeys.MAL_RELATIONS_PREFIX)) {
+            return@mapNotNull null
+        }
+        val savedAt = (value as? String)
+            ?.substringBefore('|')?.toLongOrNull()
+        if (savedAt == null || nowMs - savedAt >= RELATIONS_CACHE_MS) {
+            key
+        } else {
+            null
+        }
+    }
+
     private suspend fun relations(
+        context: Context,
+        malId: Int,
+    ): Result<MalNodeRelations> =
+        // Cache reads, JSON parsing and serializing used to run
+        // on the caller's thread — Main, from the detail page —
+        // once per watch-order node. The network fetch already
+        // hops to IO inside getJson.
+        withContext(Dispatchers.Default) {
+            relationsCachedOrFetched(context, malId)
+        }
+
+    private suspend fun relationsCachedOrFetched(
         context: Context,
         malId: Int,
     ): Result<MalNodeRelations> {
@@ -459,6 +497,18 @@ object MalClient {
             return Result.success(it)
         }
         val prefs = AriaPrefs.get(context)
+        if (!relationsCachePruned) {
+            relationsCachePruned = true
+            val expired = expiredRelationsKeys(
+                prefs.all,
+                System.currentTimeMillis()
+            )
+            if (expired.isNotEmpty()) {
+                prefs.edit().apply {
+                    expired.forEach { remove(it) }
+                }.apply()
+            }
+        }
         val key = PrefsKeys.MAL_RELATIONS_PREFIX + malId
         prefs.getString(key, null)?.let { raw ->
             val savedAt = raw.substringBefore('|').toLongOrNull()
@@ -634,7 +684,10 @@ object MalClient {
             // Unmapped on MAL: keep the entry reachable under a
             // negative Kitsu id instead of dropping it.
             ?: -kitsuId
-        synchronized(kitsuIdByMalId) { kitsuIdByMalId[malId] = kitsuId }
+        synchronized(kitsuIdByMalId) {
+            kitsuIdByMalId[malId] = kitsuId
+            trim(kitsuIdByMalId)
+        }
 
         val genres = relationships.path("categories").path("data")
             .mapNotNull { included["categories:${it.path("id").asText()}"] }

@@ -11,6 +11,17 @@ class AriaApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // The first getSharedPreferences for a file parses its whole XML on the
+        // calling thread, and a few screens ask for one inside composition. Warm
+        // the files this app reads once, off the main thread, so those calls find
+        // a loaded file instead of doing disk work while a list is drawn. This
+        // starts first so the parse overlaps the rest of startup instead of
+        // beginning after it.
+        Thread {
+            runCatching {
+                for (name in PREFS_READ_BY_SCREENS) getSharedPreferences(name, MODE_PRIVATE)
+            }
+        }.start()
         // Firestore keeps the last likes and names on disk, so the heart and
         // "أعجبني" open instantly and work offline.
         try {
@@ -27,23 +38,16 @@ class AriaApplication : Application(), ImageLoaderFactory {
         }
         // Report uncaught exceptions to the app's own endpoint, then let the
         // previous handler (Crashlytics) finish the crash as usual.
-        val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+        val packageInfo = try {
+            packageManager.getPackageInfo(packageName, 0)
         } catch (caught: Exception) {
             if (caught is kotlinx.coroutines.CancellationException &&
                 caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
-            ""
+            null
         }
-        val versionCode = try {
-            packageManager.getPackageInfo(packageName, 0).let {
-                @Suppress("DEPRECATION")
-                it.versionCode
-            }
-        } catch (caught: Exception) {
-            if (caught is kotlinx.coroutines.CancellationException &&
-                caught !is kotlinx.coroutines.TimeoutCancellationException) throw caught
-            0
-        }
+        val versionName = packageInfo?.versionName ?: ""
+        @Suppress("DEPRECATION")
+        val versionCode = packageInfo?.versionCode ?: 0
         com.aria.stream.utils.CrashReporter.install(this, versionName, versionCode)
         // The one playback-position store; its cache fills off the main
         // thread so the player and the download rows can read synchronously.
@@ -51,15 +55,6 @@ class AriaApplication : Application(), ImageLoaderFactory {
         // One listener for the whole app, so a screen can say "no network" the
         // moment it is true instead of waiting for a socket to die.
         com.aria.stream.utils.NetworkMonitor.start(this)
-        // The first getSharedPreferences for a file parses its whole XML on the
-        // calling thread, and a few screens ask for one inside composition. Warm
-        // the files this app reads once, off the main thread, so those calls find
-        // a loaded file instead of doing disk work while a list is drawn.
-        Thread {
-            runCatching {
-                for (name in PREFS_READ_BY_SCREENS) getSharedPreferences(name, MODE_PRIVATE)
-            }
-        }.start()
     }
 
     companion object {
