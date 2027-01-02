@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Settings/storage audit (round 6): a corrupt prefs blob heals to
@@ -13,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
  * never replaces the damaged value with the empty shape.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SettingsStorageAuditTest {
 
     private class FakePrefs(var commitSucceeds: Boolean) : SharedPreferences {
