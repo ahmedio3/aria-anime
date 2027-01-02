@@ -510,52 +510,54 @@ internal fun cloudPositionsToSeed(
 /** Parses the account shelf JSON; null when it is not that shape. */
 internal fun parseCloudShelf(
     json: String
-): Pair<List<ContinueWatchingItem>, Map<String, Long>>? = try {
-    val root = org.json.JSONObject(json)
-    // A shelf document always carries items (and deleted). Anything
-    // else — an items field of the wrong type, a document with
-    // neither key — is unusable, not an empty shelf: treating it as
-    // empty would let the caller push this device over the account.
-    if (!root.has("items") && !root.has("deleted")) return null
-    val arr = root.optJSONArray("items")
-        ?: if (root.has("items")) return null else org.json.JSONArray()
-    val items = mutableListOf<ContinueWatchingItem>()
-    for (i in 0 until arr.length()) {
-        val obj = arr.optJSONObject(i) ?: continue
-        val id = obj.optString("id", "")
-        val parentId = obj.optString("parentId", "")
-        if (id.isEmpty() || parentId.isEmpty()) continue
-        // Same identity normalization the JSON load applies: an
-        // episode id says season/episode itself, whatever mediaType
-        // an older or other client stored beside it. Without it the
-        // entry keyed as a film, coexisted with the series entry,
-        // and could not be removed as an episode.
-        val tvInfo = MediaIds.parseTvMediaId(id)
-        items.add(
-            ContinueWatchingItem(
-                id = MediaIds.canonicalMediaId(id),
-                parentId = tvInfo?.parentId ?: MediaIds.parentMediaId(parentId),
-                title = obj.optString("title", ""),
-                episodeTitle = obj.optString("episodeTitle", ""),
-                posterPath = obj.optString("posterPath", ""),
-                imagePath = obj.optString("imagePath", ""),
-                mediaType = if (tvInfo != null) "tv"
-                else obj.optString("mediaType", "movie"),
-                season = tvInfo?.season ?: obj.optInt("season", 0),
-                episode = tvInfo?.episode ?: obj.optInt("episode", 0),
-                positionMs = obj.optLong("positionMs", 0L),
-                durationMs = obj.optLong("durationMs", 0L),
-                updatedAt = obj.optLong("updatedAt", 0L),
-                localFilePath = "",
+): Pair<List<ContinueWatchingItem>, Map<String, Long>>? {
+    return try {
+        val root = org.json.JSONObject(json)
+        // A shelf document always carries items (and deleted). Anything
+        // else — an items field of the wrong type, a document with
+        // neither key — is unusable, not an empty shelf: treating it as
+        // empty would let the caller push this device over the account.
+        if (!root.has("items") && !root.has("deleted")) return null
+        val arr = root.optJSONArray("items")
+            ?: if (root.has("items")) return null else org.json.JSONArray()
+        val items = mutableListOf<ContinueWatchingItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "")
+            val parentId = obj.optString("parentId", "")
+            if (id.isEmpty() || parentId.isEmpty()) continue
+            // Same identity normalization the JSON load applies: an
+            // episode id says season/episode itself, whatever mediaType
+            // an older or other client stored beside it. Without it the
+            // entry keyed as a film, coexisted with the series entry,
+            // and could not be removed as an episode.
+            val tvInfo = MediaIds.parseTvMediaId(id)
+            items.add(
+                ContinueWatchingItem(
+                    id = MediaIds.canonicalMediaId(id),
+                    parentId = tvInfo?.parentId ?: MediaIds.parentMediaId(parentId),
+                    title = obj.optString("title", ""),
+                    episodeTitle = obj.optString("episodeTitle", ""),
+                    posterPath = obj.optString("posterPath", ""),
+                    imagePath = obj.optString("imagePath", ""),
+                    mediaType = if (tvInfo != null) "tv"
+                    else obj.optString("mediaType", "movie"),
+                    season = tvInfo?.season ?: obj.optInt("season", 0),
+                    episode = tvInfo?.episode ?: obj.optInt("episode", 0),
+                    positionMs = obj.optLong("positionMs", 0L),
+                    durationMs = obj.optLong("durationMs", 0L),
+                    updatedAt = obj.optLong("updatedAt", 0L),
+                    localFilePath = "",
+                )
             )
-        )
+        }
+        val deleted = root.optJSONObject("deleted") ?: org.json.JSONObject()
+        val tombstones = deleted.keys().asSequence()
+            .associateWith { deleted.optLong(it) }.filterValues { it > 0L }
+        items to tombstones
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException &&
+            e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+        null
     }
-    val deleted = root.optJSONObject("deleted") ?: org.json.JSONObject()
-    val tombstones = deleted.keys().asSequence()
-        .associateWith { deleted.optLong(it) }.filterValues { it > 0L }
-    items to tombstones
-} catch (e: Exception) {
-    if (e is kotlinx.coroutines.CancellationException &&
-        e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-    null
 }
